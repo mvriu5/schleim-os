@@ -1,0 +1,21 @@
+#pairTV {
+  position:absolute;top:0;left:0;width:100vw;height:100vh;z-index:80;
+  display:flex;align-items:center;justify-content:center;
+  background:#03061422;color:#f5fbff;
+}
+#pairTV .pairPanel {
+  display:flex;align-items:center;max-width:76vw;padding:3.3vw;
+  border-radius:2.6vw;
+  animation:safeAppear .19s cubic-bezier(.15,.76,.2,1) backwards
+}
+#pairTV .pairPanel>div:last-child{width:39vw}
+#pairTV .pairCode{background:#fff;border-radius:1.55vw;width:25vw;margin-right:3.2vw;overflow:hidden}
+#pairTV .pairCode svg{display:block;width:100%;height:auto}
+#pairTV h2{margin:0 0 1.2vw;font-size:2.75vw;letter-spacing:-.08vw}
+#pairTV p{font-size:1.49vw;margin:0;line-height:1.42;color:#deebf6}
+#pairTV .pairURL{margin-top:.7vw;font-size:1.65vw;font-weight:600}
+#pairTV .pairDigits{color:#90ffdc;font-size:4.7vw;font-weight:600;letter-spacing:.55vw;font-variant-numeric:tabular-nums;line-height:1.34}
+#pairTime{font-size:1.36vw;font-variant-numeric:tabular-nums}
+#pairTV .pairNote{font-size:1.29vw;color:#b8cbdc;margin-top:1.2vw}
+#pairTV .pairActions{display:flex}
+#pairTV .pairActions button{position:static;margin:1.8vw 1vw 0 0;font-size:1.45vw;padding:.9vw 1.65vw}

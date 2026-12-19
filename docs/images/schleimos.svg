@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="332" viewBox="0 0 1200 332" role="img" aria-labelledby="name">
+<title id="name">SchleimOS · Dein Kino auf dem Fire TV</title>
+<defs>
+ <clipPath id="frame"><rect x="4" y="4" width="1184" height="316" rx="30"/></clipPath>
+ <pattern id="ink" width="15" height="15" patternUnits="userSpaceOnUse"><circle cx="7" cy="7" r="2.6" fill="#121320"/></pattern>
+ <linearGradient id="fade"><stop stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff"/></linearGradient>
+ <mask id="half"><rect x="376" width="398" height="330" fill="url(#fade)"/></mask>
+ <radialGradient id="space"><stop stop-color="#5a4ab4"/><stop offset="1" stop-color="#161735"/></radialGradient>
+ <linearGradient id="jelly" x2=".35" y2="1"><stop stop-color="#bbffdf"/><stop offset=".55" stop-color="#51efba"/><stop offset="1" stop-color="#10bcaa"/></linearGradient>
+ <path id="star" d="M0-22Q3-3 19 0Q3 3 0 22Q-3 3-19 0Q-3-3 0-22" fill="#fffdf3"/>
+ <path id="slime" d="M-131 54C-122-24-87-94-11-97 62-102 107-50 130 44Q145 117 76 94Q54 76 29 94Q0 113-28 94Q-49 77-77 94Q-141 117-131 54Z"/>
+ <g id="type"><text x="50" y="199" font-family="Arial Black,DejaVu Sans,sans-serif" font-weight="1000" font-size="108" letter-spacing="-6" textLength="574" lengthAdjust="spacingAndGlyphs">SchleimOS</text></g>
+</defs>
+<rect x="10" y="10" width="1188" height="320" rx="34" fill="#141523"/>
+<g clip-path="url(#frame)">
+ <rect width="1200" height="332" fill="#82f5ca"/>
+ <rect width="813" height="330" fill="url(#ink)" opacity=".26" mask="url(#half)"/>
+ <path fill="url(#space)" d="M753-5H1200V338H600Z"/>
+ <path stroke="#121321" stroke-width="9" d="M753-5 600 338"/><path stroke="#fffaf0" stroke-width="7" d="M733-5 580 338"/>
+ <g fill="#e1dcff"><circle cx="1095" cy="60" r="3"/><circle cx="1087" cy="290" r="2"/><circle cx="797" cy="236" r="3"/><circle cx="958" cy="25" r="3"/><circle cx="1154" cy="125" r="2"/><circle cx="793" cy="62" r="2"/><circle cx="717" cy="194" r="3"/><circle cx="1162" cy="272" r="3"/></g>
+ <g fill="none" stroke="#847bdc" stroke-width="2.5" opacity=".8" transform="rotate(-16 920 165)">
+  <ellipse cx="920" cy="165" rx="307" ry="76"/><ellipse cx="920" cy="165" rx="335" ry="88"/>
+ </g>
+ <g transform="translate(53 36)" fill="#141523">
+  <rect x="0" y="0" width="187" height="45" rx="22.5"/>
+  <path fill="#82f5ca" d="M22 12v21l17-10.5Z"/>
+  <text x="52" y="31" font-family="Arial,DejaVu Sans,sans-serif" font-weight="800" font-size="22" letter-spacing="2" fill="#fffdf5">FIRE TV</text>
+ </g>
+ <use xlink:href="#type" x="4" y="7" fill="#151423" stroke="#151423" stroke-width="10" stroke-linejoin="round"/>
+ <use xlink:href="#type" fill="#151423" stroke="#fffdf3" stroke-width="10" stroke-linejoin="round"/>
+ <use xlink:href="#type" fill="#151423" stroke="#151423" stroke-width="2"/>
+ <text x="57" y="269" font-family="Arial,DejaVu Sans,sans-serif" font-size="31" font-weight="700" letter-spacing="-.8" fill="#171625">Dein Kino. Deine Startseite.</text>
+ <g transform="translate(925 151) rotate(9)" stroke-linejoin="round" stroke-linecap="round">
+  <use xlink:href="#slime" x="3" y="11" stroke="#101323" stroke-width="24"/>
+  <use xlink:href="#slime" fill="#fffdf6" stroke="#fffdf6" stroke-width="23"/>
+  <use xlink:href="#slime" fill="url(#jelly)" stroke="#111927" stroke-width="8"/>
+  <path d="M-111 58Q-90 83-70 66Q-49 52-28 67Q0 84 27 66Q52 51 74 66Q101 80 114 50" fill="none" stroke="#0caa9d" stroke-width="11"/>
+  <path d="M-83-33Q-60-72-16-73" fill="none" stroke="white" stroke-width="13"/>
+  <circle cx="-94" cy="-11" r="6" fill="white"/>
+  <path d="M-48-2v21M39-1v21" stroke="#11192a" stroke-width="22"/>
+  <path d="M-19 27Q-4 44 12 27" fill="none" stroke="#11192a" stroke-width="7"/>
+  <path d="M-81 29h10M63 29h10" stroke="#ff8fad" stroke-width="10"/>
+ </g>
+ <g transform="translate(704 134) rotate(-13)" stroke-linejoin="round">
+  <path d="M0-40 14-14 44-7 22 15 26 44 0 31-27 44-22 14-43-7-13-14Z" fill="#ffb732" stroke="#141523" stroke-width="13"/>
+  <path d="M0-46 14-20 44-13 22 9 26 38 0 25-27 38-22 8-43-13-13-20Z" fill="#ffe064" stroke="#fffdf2" stroke-width="6"/>
+  <path d="M-20-10-6-14 0-27" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
+ </g>
+ <g transform="translate(1095 244) rotate(16)">
+  <rect x="-47" y="-35" width="99" height="79" rx="22" fill="#111126"/>
+  <rect x="-47" y="-43" width="95" height="77" rx="21" stroke="#fffaf0" stroke-width="7" fill="#8b63ed"/>
+  <rect x="-42" y="-39" width="86" height="61" rx="17" fill="#b69aff"/>
+  <path d="M-10-25 21-7-10 11Z" fill="white" stroke="white" stroke-width="5" stroke-linejoin="round"/>
+ </g>
+ <use xlink:href="#star" transform="translate(1067 66) scale(.93)"/><use xlink:href="#star" transform="translate(1139 166) scale(.53)"/>
+ <use xlink:href="#star" transform="translate(763 264)"/><use xlink:href="#star" transform="translate(836 44) scale(.52)"/>
+</g>
+<rect x="4" y="4" width="1184" height="316" rx="30" fill="none" stroke="#141523" stroke-width="8"/>
+</svg>

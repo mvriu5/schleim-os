@@ -1,0 +1,15 @@
+#quickMenu[hidden],.orbiting #quickMenu,.orbiting #safetyTV{display:none}
+#quickMenu{position:absolute;left:0;top:0;width:100vw;height:100vh;overflow:hidden;z-index:75;background:#03040670;display:flex;align-items:center;justify-content:center}
+.qPanel{position:relative;width:37vw;border-radius:2.1vw;padding:1.04vw;animation:safeAppear .18s ease-out backwards}
+.qPanel h2{margin:.75vw .95vw 1.15vw;letter-spacing:-.03em;font-size:2vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qPanel button{position:static;width:100%;margin:.22vw 0;height:3.75vw;background:transparent;box-shadow:none;border:none;text-align:left;border-radius:1.35vw;font-size:1.48vw}
+.qPanel button.focus{color:#111217;transform:scale(1.015);background:var(--milk-focus)}
+.seenBadge{position:absolute;left:.72vw;top:.72vw;z-index:2;background:#101519b8;border:1px solid #fff4;color:#fff;border-radius:50%;width:2.54vw;height:2.54vw;display:flex;align-items:center;justify-content:center;pointer-events:none}
+.sp-seen{color:var(--aura)}
+#options .row:hover:not(.focus),.tile:hover:not(.focus),.findKey:hover:not(.chosen),.shTab:hover:not(.lit),#titleDetail [role=button]:hover:not(.td-current){box-shadow:inset 0 0 0 .11vw #fff9}
+.tile:hover,.shPoster:hover,.findCard:hover{filter:brightness(1.13)}
+#options .row .arrange{width:2.4vw;height:2.4vw;display:flex;align-items:center;justify-content:center;border-radius:50%;background:#8883;color:inherit;margin-left:.45vw;cursor:pointer}
+#options .row .arrange:hover{background:#8888}
+#options .row.appConfig span:first-child{max-width:60%;margin-right:auto}
+#options .row.appConfig span:last-child{width:3.5vw;text-align:right}
+#options .row.appConfig span:last-child:before{display:none}

@@ -1,0 +1,41 @@
+/* Only the moving highlight needs a layer. At rest the controls use their
+   existing glass and focus styling, even if a panel is rebuilt or hidden. */
+.sp-actions,.td-actions,.td-stars,#options,:where([data-lens-group]){position:relative}
+@media (prefers-reduced-motion:no-preference){
+ body:not(.still) [data-gliding]::before{
+  content:"";position:absolute;left:0;top:0;pointer-events:none;z-index:0;
+  width:var(--lens-w);height:var(--lens-h);border-radius:8vw;
+  background:var(--milk-focus);box-shadow:var(--shine-focus);
+  transform-origin:0 0
+ }
+ body:not(.still) :is(.findKeys,.tsKeys)[data-gliding]::before,
+ body:not(.still) #options[data-gliding]::before{border-radius:1.1vw}
+ body:not(.still) .td-stars[data-gliding]::before{border-radius:1.6vw}
+ body:not(.still) .qPanel[data-gliding]::before{border-radius:1.35vw}
+ body:not(.still) [data-gliding]>*,
+ body:not(.still) :is(.findKeys,.tsKeys)[data-gliding] [role=button]{z-index:1}
+ #options[data-gliding] .row{position:relative}
+ .qPanel[data-gliding] button{position:relative;top:auto;right:auto}
+ body:not(.still) [data-gliding] :is(.focus,.sp-focused,.td-current,.chosen,.lit){
+  background:transparent!important;box-shadow:none!important;
+  -webkit-backdrop-filter:none!important;backdrop-filter:none!important
+ }
+ /* Invert just the two glyphs crossing the moving edge, keeping both legible
+    on either side of the glass without compositing every key on the keyboard. */
+ body:not(.still) :is(nav,.shGlass,.findKeys,.tsKeys,.sp-actions,.td-actions)[data-gliding] :is([data-lens-origin],.focus,.chosen,.lit,.sp-focused,.td-current){
+  color:white!important;mix-blend-mode:difference;text-shadow:none!important
+ }
+ body:not(.still) nav[data-gliding] :is([data-lens-origin],button.focus) i,
+ body:not(.still) :is(.shGlass,.findKeys,.tsKeys,.sp-actions,.td-actions)[data-gliding] :is([data-lens-origin],.chosen,.lit,.sp-focused,.td-current) .ice{filter:none}
+ /* Keep the moving edge clear of the outgoing button's old blur and rim. */
+ body:not(.still) :is(.sp-actions,.td-actions)[data-gliding] [data-lens-origin]{
+  background:transparent!important;box-shadow:none!important;
+  -webkit-backdrop-filter:none!important;backdrop-filter:none!important
+ }
+ body:not(.still) :is(.sp-actions,.td-actions)[data-gliding] [data-lens-origin]::after{display:none}
+}
+@media (prefers-reduced-motion:reduce){
+ nav button,.sp-action,.shTab,.findKey,#titleDetail [role=button],[data-lens-group] [role=button]{
+  transition:none!important
+ }
+}

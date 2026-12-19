@@ -1,0 +1,501 @@
+package de.schleimos.tv;
+
+import android.app.Activity;
+import android.content.*;
+import android.content.pm.*;
+import android.graphics.*;
+import android.graphics.drawable.Drawable;
+import android.os.Bundle;
+import android.net.Uri;
+import android.media.AudioAttributes;
+import android.media.AudioDeviceCallback;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
+import android.media.SoundPool;
+import java.util.concurrent.*;
+import java.io.ByteArrayInputStream;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.webkit.*;
+import android.widget.Toast;
+import java.io.ByteArrayOutputStream;
+import java.util.*;
+import org.json.*;
+
+public class Home extends Activity {
+    private WebView screen;
+    // Publish complete scans atomically. App launches and offer lookup never wait on PackageManager.
+    private volatile Map<String,Intent> targets = Collections.emptyMap();
+    private boolean ready, resumed;
+    // Recommendations can request all four categories together. A slow trailer lookup
+    // must not hold up the catalogue or a new search. Release idle workers on the stick.
+    private static ExecutorService workers(int count) {
+        ThreadPoolExecutor threads=new ThreadPoolExecutor(count,count,20,TimeUnit.SECONDS,new LinkedBlockingQueue<>());
+        threads.allowCoreThreadTimeOut(true);
+        return threads;
+    }
+    private final ExecutorService browsePool=workers(4), searchPool=workers(2), trailerPool=workers(2);
+    private static final java.util.regex.Pattern VIDEO_ID=java.util.regex.Pattern.compile("[A-Za-z0-9_-]{11}");
+    private volatile int latest;
+    private volatile int trailerRequest;
+    private volatile int previewRequest, searches, trailers;
+    private volatile boolean lite, autoVideo, clickSounds;
+    private MediaCache media;
+    private BackupManager backups;
+    private Controls controls;
+    private TrailerPreview player;
+    private volatile Remote remote;
+    private SoundPool sounds;
+    private int tick,confirm;
+    private long paused;
+    private volatile boolean dirty=true;
+    private volatile boolean hdmiLost;
+    private final AudioDeviceCallback display = new AudioDeviceCallback() {
+        private boolean hdmi(AudioDeviceInfo[] devices) {
+            for (AudioDeviceInfo d : devices)
+                if (d.isSink() && d.getType() == AudioDeviceInfo.TYPE_HDMI) return true;
+            return false;
+        }
+        @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] devices) {
+            if (isDestroyed() || !hdmi(devices)) return;
+            hdmiLost = true;
+            invalidatePreview();
+            js("Ambient.pause();Cinema.stop()");
+        }
+        @Override public void onAudioDevicesAdded(AudioDeviceInfo[] devices) {
+            if (isDestroyed() || !hdmiLost || !hdmi(devices)) return;
+            hdmiLost = false;
+            // Return to the visible interface without pulling other apps out of playback.
+            js("Ambient.resume();Ambient.activity();time()");
+        }
+    };
+    private final Runnable refreshPackages=()->{
+        if(dirty&&ready&&resumed&&!isDestroyed())screen.evaluateJavascript("refresh()",null);
+    };
+    private final BroadcastReceiver changes = new BroadcastReceiver() {
+        @Override public void onReceive(Context c,Intent intent) {
+            dirty=true;
+            if(ready && resumed){
+                screen.removeCallbacks(refreshPackages);
+                screen.postDelayed(refreshPackages,200);
+            }
+        }
+    };
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        Bridge bridge=new Bridge();
+        bridge.preload=new FutureTask<>(bridge::scan);
+        new Thread(bridge.preload,"App list").start();
+        media=new MediaCache(getCacheDir());
+        readOptions(getPreferences(0).getString("config","{}"));
+        player=new TrailerPreview(this);
+        controls=new Controls((code,text)->{
+            if(!ready||!resumed)return;
+            if(text!=null){
+                screen.evaluateJavascript("physicalText("+JSONObject.quote(text)+")",null);
+                return;
+            }
+            // No synchronous WebView -> Java round-trip for every remote repeat.
+            screen.evaluateJavascript("key("+code+",true)",null);
+            if(clickSounds)bridge.click(code==KeyEvent.KEYCODE_DPAD_CENTER);
+        });
+        backups=new BackupManager(getPreferences(0),()->runOnUiThread(()->{
+            if(isDestroyed())return;
+            if(remote!=null)remote.control("stop");
+            invalidatePreview();
+            readOptions(getPreferences(0).getString("config","{}"));
+            ready=false;
+            screen.reload();
+            Toast.makeText(this,"Sicherung wiederhergestellt",Toast.LENGTH_LONG).show();
+        }));
+        sounds=new SoundPool.Builder().setMaxStreams(2).setAudioAttributes(new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()).build();
+        tick=sounds.load(this,getResources().getIdentifier("tick","raw",getPackageName()),1);
+        confirm=sounds.load(this,getResources().getIdentifier("confirm","raw",getPackageName()),1);
+        WebView.setWebContentsDebuggingEnabled(false);
+        IntentFilter filter=new IntentFilter(Intent.ACTION_PACKAGE_ADDED);
+        filter.addAction(Intent.ACTION_PACKAGE_REMOVED);
+        filter.addAction(Intent.ACTION_PACKAGE_CHANGED);
+        filter.addDataScheme("package");
+        registerReceiver(changes,filter);
+        screen = new WebView(this);
+        screen.setBackgroundColor(0xff070e19);
+        WebSettings settings = screen.getSettings();
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setAllowFileAccessFromFileURLs(false);
+        settings.setAllowUniversalAccessFromFileURLs(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setGeolocationEnabled(false);
+        CookieManager.getInstance().setAcceptCookie(false);
+        settings.setJavaScriptEnabled(true);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        screen.addJavascriptInterface(bridge, "Stick");
+        screen.setWebViewClient(new WebViewClient() {
+            @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                Uri u=request.getUrl();
+                if("appicons.invalid".equals(u.getHost()))return bridge.artwork(u.getLastPathSegment());
+                if(u.toString().startsWith("file:///android_asset/"))return null;
+                if("https".equals(u.getScheme())&&"images.justwatch.com".equals(u.getHost()))return media.image(u);
+                return new WebResourceResponse("text/plain","UTF-8",null);
+            }
+            @Override public boolean shouldOverrideUrlLoading(WebView w, WebResourceRequest r) { return true; }
+            @Override public void onPageFinished(WebView w, String url) {
+                ready = true;
+                if(dirty&&resumed)w.post(refreshPackages);
+                if(hdmiLost||!resumed)w.evaluateJavascript("Ambient.pause();Cinema.stop()",null);
+            }
+        });
+        setContentView(screen);
+        getSystemService(AudioManager.class).registerAudioDeviceCallback(display,null);
+        screen.loadUrl("file:///android_asset/index.html");
+    }
+
+    private WebResourceResponse picture(Drawable d, boolean banner) {
+        int w=banner?320:112, h=banner?180:112;
+        Bitmap b = Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+        d.setBounds(0,0,w,h);
+        d.draw(new Canvas(b));
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        b.compress(Bitmap.CompressFormat.PNG,100,out);
+        b.recycle();
+        return new WebResourceResponse("image/png",null,new ByteArrayInputStream(out.toByteArray()));
+    }
+
+    private void readOptions(String json){
+        try {
+            JSONObject c=new JSONObject(json);
+            lite=c.optBoolean("lite",false);
+            clickSounds=c.optBoolean("clicks",true);
+            media.setLite(lite);
+            autoVideo=!lite&&c.optBoolean("motion",true)&&"trailer".equals(c.optString("cinema"));
+        }catch(JSONException bad){autoVideo=false;}
+    }
+    private void invalidatePreview(){previewRequest++;player.stop();}
+    private void js(String script){
+        runOnUiThread(()->{if(resumed&&ready&&!isDestroyed())screen.evaluateJavascript(script,null);});
+    }
+    public class Bridge {
+        @JavascriptInterface public String deviceInfo(){
+            return DeviceInfo.read(Home.this);
+        }
+        @JavascriptInterface public void toggleHomeReturn(){
+            HomeReturn.toggle(Home.this);
+        }
+        @JavascriptInterface public void openSetting(String name){
+            runOnUiThread(()->{if(resumed)SettingsLinks.openLeaf(Home.this,name);});
+        }
+        private WebResourceResponse artwork(String id){
+            Intent target=targets.get(id);
+            if(target!=null)try{
+                PackageManager pm=getPackageManager();
+                ActivityInfo a=pm.getActivityInfo(target.getComponent(),0);
+                Drawable d=a.loadBanner(pm);
+                return d!=null?picture(d,true):picture(a.loadIcon(pm),false);
+            }catch(Exception ignored){}
+            return new WebResourceResponse("text/plain","UTF-8",null);
+        }
+        @JavascriptInterface public void click(boolean ok) {
+            sounds.play(ok?confirm:tick,0.42f,0.42f,1,0,1.0f);
+        }
+        @JavascriptInterface public synchronized String remote(String action) {
+            if(remote==null && !"pair".equals(action))return "{}";
+            try{
+                if(remote==null)remote=new Remote(getAssets().open("remote.html"),(key,text)->{
+                    js("phoneInput("+key+","+(text==null?"null":JSONObject.quote(text))+")");
+                },new Remote.Files(){
+                    public byte[] backup(){return backups.download();}
+                    public boolean restore(byte[] data){
+                        if(!backups.upload(data))return false;
+                        js("restoreFromPhone()");
+                        return true;
+                    }
+                    public String check(byte[] data){
+                        String status=UpdateCheck.verify(Home.this,data);
+                        js("Safety.notice("+JSONObject.quote(status)+")");
+                        return status;
+                    }
+                });
+                if("stop".equals(action))backups.control("cancel");
+                return remote.control(action);
+            }catch(Exception e){return "{\"error\":true}";}
+        }
+        @JavascriptInterface public String safety(String action){
+            try{
+                boolean paired=remote!=null&&new JSONObject(remote.control("status")).optBoolean("paired");
+                if("clear".equals(action)){
+                    media.clear();
+                    js("Library.trim()");
+                }
+                if(!"export".equals(action)||paired)backups.control(action);
+                JSONObject stats=new JSONObject(media.stats()), backup=backups.status();
+                for(String k:new String[]{"state","code","error"})stats.put(k,backup.optString(k));
+                return stats.put("lite",lite).put("paired",paired).put("searches",searches).put("trailers",trailers).toString();
+            }catch(Exception e){return "{\"state\":\"error\",\"error\":\"Status nicht verfügbar\"}";}
+        }
+        @JavascriptInterface public void stopPreview(){
+            previewRequest++;
+            runOnUiThread(()->player.stop());
+        }
+        @JavascriptInterface public boolean preview(String video,String imdb,boolean series){
+            if(!autoVideo||hdmiLost||video==null||imdb==null)return false;
+            final int seq=++previewRequest;
+            trailers++;
+            boolean direct=VIDEO_ID.matcher(video).matches();
+            Runnable previewTask=()->{
+                if(seq!=previewRequest||!autoVideo||hdmiLost)return;
+                String found=video;
+                if(!direct){
+                    try{found=Catalog.trailer(imdb,series);}catch(Exception unavailable){found="";}
+                }
+                final String id=found;
+                runOnUiThread(()->{
+                    if(isDestroyed()||!resumed||!autoVideo||seq!=previewRequest)return;
+                    if(VIDEO_ID.matcher(id).matches())player.show(id,()->{
+                        if(seq==previewRequest)js("Cinema.unavailable()");
+                    });
+                    else js("Cinema.unavailable()");
+                });
+            };
+            if(direct)previewTask.run();
+            else trailerPool.execute(previewTask);
+            return true;
+        }
+        @JavascriptInterface public String readLibrary(){return getPreferences(0).getString("library","{}");}
+        @JavascriptInterface public void saveLibrary(String json){getPreferences(0).edit().putString("library",json).apply();}
+        private String provider(String name) {
+            String n=name.toLowerCase(Locale.ROOT);
+            if(n.startsWith("netflix")) return "com.netflix.ninja";
+            if(n.contains("prime video")||n.equals("amazon video")||n.endsWith("amazon channel")) return "com.amazon.firebat";
+            if(n.startsWith("disney")) return "com.disney.disneyplus";
+            if(n.startsWith("ard")) return "de.swr.ard.avp.mobile.android.amazon";
+            if(n.startsWith("zdf")) return "com.zdf.android.mediathek";
+            if(n.equals("wow")) return "de.sky.online";
+            if(n.equals("hbo max")||n.equals("max")) return "com.hbo.hbonow";
+            if(n.startsWith("paramount+")) return "com.cbs.ca";
+            if(n.equals("youtube")) return "com.amazon.firetv.youtube";
+            if(n.startsWith("apple tv")) return "com.apple.atve.amazon.appletv";
+            if(n.equals("joyn")) return "de.prosiebensat1digital.seventv";
+            if(n.startsWith("plex")) return "com.plexapp.android";
+            if(n.startsWith("pluto tv")) return "tv.pluto.android";
+            if(n.startsWith("rtl+"))return "de.rtli.tvnow";
+            if(n.startsWith("crunchyroll"))return "com.crunchyroll.crunchyroid";
+            if(n.startsWith("mubi"))return "com.mubi";
+            if(n.startsWith("magentatv"))return "de.telekom.magentatv.firetv";
+            return "";
+        }
+        @JavascriptInterface public void search(String term,int id) {
+            latest=id;
+            request(term,id,null,null);
+        }
+        @JavascriptInterface public void browse(String category,String filters,int id) {
+            request(null,id,filters,category);
+        }
+        private void request(String term,int id,String filters,String category) {
+            (term==null?browsePool:searchPool).execute(()->{
+                if(term!=null && id!=latest)return;
+                String json;
+                try {
+                    JSONArray rows;
+                    if(term!=null){
+                        searches++;
+                        String result=Catalog.search(term);
+                        if(id!=latest)return;
+                        rows=new JSONArray(result);
+                    }
+                    else{
+                        JSONArray selected=new JSONArray(filters);
+                        String[] codes=new String[selected.length()];
+                        for(int i=0;i<codes.length;i++)codes[i]=selected.getString(i);
+                        String saved=media.getCatalog(category,codes,lite?3600000:900000);
+                        if(saved==null){
+                            try{
+                                saved=Catalog.browse(codes,category);
+                                media.putCatalog(category,codes,saved);
+                            }catch(Exception offline){
+                                saved=media.getCatalog(category,codes,72*3600000L);
+                                if(saved==null)throw offline;
+                                js("Safety.notice('Offline · Gespeicherter Katalog')");
+                            }
+                        }
+                        rows=new JSONArray(saved);
+                    }
+                    Map<String,Intent> installed=targets;
+                    for(int i=0;i<rows.length();i++){
+                        JSONArray offers=rows.getJSONObject(i).getJSONArray("offers");
+                        for(int j=0;j<offers.length();j++){
+                            JSONObject item=offers.getJSONObject(j);
+                            String pkg=provider(item.getString("name"));
+                            item.put("installed",installed.containsKey(pkg)).put("appId",pkg);
+                        }
+                    }
+                    json=rows.toString();
+                } catch(Exception e){json="{\"error\":\"Katalog momentan nicht erreichbar\"}";}
+                String script=(term==null?"Library":"SearchUI")+".result("+id+","+JSONObject.quote(json)+")";
+                runOnUiThread(()->{if(!isDestroyed()&&(term==null||latest==id))screen.evaluateJavascript(script,null);});
+            });
+        }
+        @JavascriptInterface public void cancelTrailer(){trailerRequest++;}
+        @JavascriptInterface public void trailer(String imdbId,boolean series,String videoId,String title) {
+            trailers++;stopPreview();
+            int seq=++trailerRequest;
+            boolean direct=videoId!=null&&VIDEO_ID.matcher(videoId).matches();
+            if(!direct)runOnUiThread(()->Toast.makeText(Home.this,"Trailer wird gesucht …",Toast.LENGTH_SHORT).show());
+            Runnable trailerTask=()->{
+                if(seq!=trailerRequest)return;
+                String id=videoId;
+                if(!direct){
+                    try{id=Catalog.trailer(imdbId,series);}catch(Exception e){id="";}
+                }
+                String url=VIDEO_ID.matcher(id).matches()?"https://www.youtube.com/watch?v="+id:
+                    "https://www.youtube.com/results?search_query="+Uri.encode(title+" Trailer Deutsch");
+                runOnUiThread(()->{
+                    if(!resumed||isDestroyed()||seq!=trailerRequest)return;
+                    Intent view=new Intent(Intent.ACTION_VIEW,Uri.parse(url)).setPackage("com.amazon.firetv.youtube");
+                    try{startActivity(view);}
+                    catch(RuntimeException e){
+                        try{startActivity(view.setPackage("com.phlox.tvwebbrowser.gecko"));}
+                        catch(RuntimeException missing){Toast.makeText(Home.this,"YouTube nicht verfügbar",Toast.LENGTH_SHORT).show();}
+                    }
+                });
+            };
+            if(direct)trailerTask.run();
+            else trailerPool.execute(trailerTask);
+        }
+        @JavascriptInterface public void openOffer(String url,String name,String title) {
+            String pkg=provider(name);
+            if(!targets.containsKey(pkg))return;
+            if(!url.startsWith("https://")){launch(pkg);return;}
+            Uri uri=Uri.parse(url);
+            if(pkg.equals("com.amazon.firebat") && "watch.amazon.de".equals(uri.getHost()))
+                uri=uri.buildUpon().authority("watch.amazon.com").build();
+            Intent link=new Intent(Intent.ACTION_VIEW,uri).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            runOnUiThread(()->{
+                try {startActivity(link);}
+                catch(RuntimeException e){
+                    Toast.makeText(Home.this,"Kein Direktlink verfügbar. In "+name+" nach „"+title+"“ suchen.",Toast.LENGTH_LONG).show();
+                    launch(pkg);
+                }
+            });
+        }
+        @JavascriptInterface public void shortcut(String action) {
+            if("store".equals(action)){
+                runOnUiThread(()->{
+                    try {startActivity(new Intent("com.amazon.venezia.ade.SHORTCUT_LAUNCH")
+                        .setPackage("com.amazon.venezia").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}
+                    catch(RuntimeException e){launch("com.amazon.venezia");}
+                });
+                return;
+            }
+            launch(targets.containsKey("com.phlox.tvwebbrowser.gecko")?"com.phlox.tvwebbrowser.gecko":"com.amazon.cloud9");
+        }
+        @JavascriptInterface public String read() { return getPreferences(0).getString("config","{}"); }
+        @JavascriptInterface public void save(String value) { readOptions(value);getPreferences(0).edit().putString("config",value).apply(); }
+        private FutureTask<String> preload;
+        @JavascriptInterface public String apps() {
+            FutureTask<String> first=preload;
+            preload=null;
+            if(first!=null) {
+                try {
+                    String list=first.get();
+                    if(!dirty) return list;
+                } catch(Exception ignored) {}
+            }
+            return scan();
+        }
+        private String scan() {
+            dirty=false;
+            PackageManager pm = getPackageManager();
+            JSONArray list = new JSONArray();
+            Map<String,Intent> found=new HashMap<>();
+            for(String category:new String[]{Intent.CATEGORY_LEANBACK_LAUNCHER,Intent.CATEGORY_LAUNCHER}) {
+                Intent query = new Intent(Intent.ACTION_MAIN).addCategory(category);
+                for(ResolveInfo info:pm.queryIntentActivities(query,0)) {
+                    ActivityInfo a = info.activityInfo;
+                    String id = a.packageName;
+                    if(!a.exported || found.containsKey(id) || id.equals(getPackageName()) ||
+                        id.equals("com.amazon.tv.launcher") || id.equals("com.amazon.firehomestarter") ||
+                        id.equals("com.amazon.tv.settings.v2") || id.equals("com.android.settings")) continue;
+                    try {
+                        JSONObject row = new JSONObject().put("id",id).put("name",info.loadLabel(pm).toString());
+                        row.put(a.banner!=0||a.applicationInfo.banner!=0?"banner":"icon","https://appicons.invalid/"+id);
+                        found.put(id,new Intent(query).setClassName(id,a.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
+                        list.put(row);
+                    } catch(Exception ignored) {}
+                }
+            }
+            targets=Collections.unmodifiableMap(found);
+            return list.toString();
+        }
+        @JavascriptInterface public void launch(String id) {
+            final Intent target = targets.get(id);
+            runOnUiThread(() -> {
+                try { startActivity(target); }
+                catch(RuntimeException ex) { Toast.makeText(Home.this,"App konnte nicht geöffnet werden",Toast.LENGTH_SHORT).show(); }
+            });
+        }
+        @JavascriptInterface public void amazonHome(){
+            runOnUiThread(()->{
+                if(!resumed)return;
+                Intent home=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                    .setPackage("com.amazon.tv.launcher").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                try{HomeReturn.visitAmazon();startActivity(home);}
+                catch(RuntimeException missing){
+                    HomeReturn.arrived();
+                    Toast.makeText(Home.this,"Amazon-Startseite nicht verfügbar. Verwende die Home-Taste.",Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+    }
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if(ready && Intent.ACTION_MAIN.equals(intent.getAction()) && intent.hasCategory(Intent.CATEGORY_HOME)){
+            HomeReturn.arrived();
+            screen.evaluateJavascript("returnHome()",null);
+        }
+    }
+    @Override protected void onResume() {
+        super.onResume();
+        boolean returning=HomeReturn.arrived();
+        resumed=true;
+        if(remote!=null)remote.resume();
+        if(ready&&returning)screen.evaluateJavascript("returnHome()",null);
+        if(ready) screen.evaluateJavascript((hdmiLost?"":"Ambient.resume();Ambient.activity();resumeCinema();")+(dirty?"refresh();":"time();")+"if(SystemPanels.active)SystemPanels.refresh()",null);
+        if(ready && android.os.SystemClock.elapsedRealtime()-paused>60000)screen.evaluateJavascript("nextScene()",null);
+    }
+    @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        if(!ready&&(e.getKeyCode()==KeyEvent.KEYCODE_BACK||e.getKeyCode()==KeyEvent.KEYCODE_ESCAPE))return true;
+        return (ready&&controls.key(e))||super.dispatchKeyEvent(e);
+    }
+    @Override public void onBackPressed(){if(ready&&resumed)screen.evaluateJavascript("key(4)",null);}
+    @Override public boolean dispatchGenericMotionEvent(MotionEvent e){
+        return (ready&&controls.motion(e))||super.dispatchGenericMotionEvent(e);
+    }
+    @Override public boolean dispatchTouchEvent(MotionEvent e){
+        return (ready&&controls.touch(e))||super.dispatchTouchEvent(e);
+    }
+    @Override public void onWindowFocusChanged(boolean focus){
+        super.onWindowFocusChanged(focus);
+        if(!focus&&controls!=null)controls.pause();
+    }
+    @Override protected void onPause() {
+        paused=android.os.SystemClock.elapsedRealtime(); resumed=false; trailerRequest++;
+        controls.pause();invalidatePreview();
+        if(ready)screen.evaluateJavascript("Ambient.pause();Cinema.stop()",null);
+        if(remote!=null)remote.pause();
+        super.onPause();
+    }
+    @Override public void onTrimMemory(int level){
+        super.onTrimMemory(level);
+        if(ready&&level>=TRIM_MEMORY_UI_HIDDEN)screen.evaluateJavascript("Library.trim()",null);
+    }
+    @Override protected void onDestroy() {
+        getSystemService(AudioManager.class).unregisterAudioDeviceCallback(display);
+        if(remote!=null)remote.control("stop");
+        screen.removeCallbacks(refreshPackages);
+        controls.pause();invalidatePreview();backups.control("cancel");
+        browsePool.shutdownNow();searchPool.shutdownNow();trailerPool.shutdownNow();
+        unregisterReceiver(changes);screen.destroy();sounds.release();super.onDestroy();
+    }
+}

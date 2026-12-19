@@ -1,0 +1,63 @@
+/* Four local palettes. Use a single static overlay instead of filtering the WebView. */
+:root {
+  --aura:#94ffde;--halo:#53fdd854;--veil:#12698d21;
+  --haze:#8dfbff14;--glass:#1f4257;--base:#071625;--frost:#e4fffa
+}
+:root[data-light=dawn] {
+  --aura:#afefff;--halo:#93daff68;--veil:#3153aa3b;
+  --haze:#8fceff43;--glass:#274d75;--base:#101b39;--frost:#e9f9ff
+}
+:root[data-light=dusk] {
+  --aura:#89f4ff;--halo:#45deff63;--veil:#10386450;
+  --haze:#197dcb46;--glass:#15375e;--base:#07152b;--frost:#dcf6ff
+}
+:root[data-light=night] {
+  --aura:#b6cdff;--halo:#95b9ff6e;--veil:#02092168;
+  --haze:#564fba2e;--glass:#202d54;--base:#070e20;--frost:#e4edff
+}
+#daySky {
+  position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;
+  background:radial-gradient(ellipse at 68% 28%,var(--haze),transparent 55%),
+             linear-gradient(165deg,var(--veil),transparent 70%,var(--base))
+}
+.row span.yes,#finder .findField svg,.findProviders,.findKey.results:not(.chosen){color:var(--aura)}
+.row span.yes:before{background:var(--aura)}
+.findOption.chosen{background:var(--frost)}
+.findField span:not(:empty):after{border-color:var(--aura)}
+.tile.focus,.findCard.chosen{box-shadow:0 0 0 .17vw #fffe,0 .35vw 1.2vw #0007}
+#finder .findSheet{background-color:var(--base)}
+#intro{background-color:var(--base)}
+
+/* Preserve the current view and selection behind the sleeping screen. */
+.orbiting #starlight{display:none!important}
+.orbiting body>:not(#orbit),.orbiting body>:not(#orbit) *{animation-play-state:paused!important}
+.orbiting body>header,.orbiting body>nav,.orbiting body>main,.orbiting body>section,
+.orbiting body>footer,.orbiting body>aside,.orbiting body>#finder,.orbiting body>#intro,
+.orbiting body:before{visibility:hidden!important;transition:none!important;pointer-events:none}
+#orbit[hidden]{display:none}
+#orbit{
+  position:fixed;top:0;left:0;width:100vw;height:100vh;overflow:hidden;z-index:100;
+  background:linear-gradient(#03071c38,#030b214a 40%,#000411a8),
+             radial-gradient(ellipse at 28% 98%,var(--veil),transparent 69%);
+  animation:orbitAppear .55s ease-out
+}
+.orbitStars,.orbitStars i,.orbitTime,.orbitPath{position:absolute;left:0;top:0}
+.orbitStars{width:100%;height:100%}
+.orbitStars i{width:.13vw;height:.13vw;border-radius:50%;background:var(--frost)}
+.orbitStars i:nth-child(7n){
+  width:.23vw;height:.23vw;box-shadow:0 0 .6vw var(--aura);
+}
+.orbitTime{
+  text-align:center;width:34vw;color:#f1f8ff;text-shadow:0 .2vw 1.6vw #020815b0;
+  font-variant-numeric:tabular-nums
+}
+.orbitTime time{
+  font:300 8.8vw/1.1 "Segoe UI Light",sans-serif-light,"Segoe UI",sans-serif;
+  letter-spacing:-.49vw;margin-right:.49vw
+}
+.orbitTime div{font-weight:400;font-size:1.75vw;color:var(--frost);letter-spacing:.015em}
+.orbitPath{width:19vw}
+.orbitPath svg{width:100%;height:auto;display:block}
+.orbiting body:not(.still) .orbitPath,.orbiting body:not(.still) .orbitTime{will-change:transform}
+@keyframes orbitAppear{from{opacity:0}}
+.still #orbit,.still #orbit *{animation:none}

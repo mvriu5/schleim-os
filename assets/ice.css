@@ -1,0 +1,44 @@
+/* A single transparent control sprite shared by TV and phone. */
+.ice{
+ display:inline-block;vertical-align:middle;flex:none;width:1.32em;aspect-ratio:1;
+ pointer-events:none;line-height:1;background:url('control-ice.png') 0 0/500% 400% no-repeat
+}
+.ic-info{background-position:0 0}
+.ic-add{background-position:25% 0}
+.ic-check{background-position:50% 0}
+.ic-play{background-position:75% 0}
+.ic-clip{background-position:100% 0}
+.ic-star{background-position:0 33.333%}
+.ic-eye{background-position:25% 33.333%}
+.ic-up,.ic-down,.ic-left,.ic-arrow{background-position:50% 33.333%}
+.ic-down,.ic-enter{transform:rotate(180deg)}
+.ic-left{transform:rotate(-90deg)}
+.ic-arrow{transform:rotate(90deg)}
+.ic-back{background-position:75% 33.333%}
+.ic-erase{background-position:100% 33.333%}
+.ic-shift,.ic-enter{background-position:0 66.667%}
+.ic-menu{background-position:25% 66.667%}
+.ic-moon{background-position:50% 66.667%}
+.ic-quick{background-position:75% 66.667%}
+.ic-keyboard{background-position:100% 66.667%}
+.ic-shield{background-position:0 100%}
+.ic-logout{background-position:25% 100%}
+.ic-search{background-position:50% 100%}
+.ic-mark{background-position:75% 100%}
+.ic-space{background-position:100% 100%}
+/* Invert the material on light fills, retaining the bevel and highlights. */
+:root{--ink-icon:brightness(.45) contrast(1.04) saturate(.6)}
+:is(.sp-focused,.td-current,.findKey.chosen,.tsSearch.lit,.tsKeys .lit,.shProvider.lit,.shTab.lit,.safe-lit,.row.focus,.primary) .ice{filter:var(--ink-icon)}
+.td-current .td-badge .ice{filter:none}
+/* TV sizing */
+.sp-action .ice{width:2.06vw}
+.td-glyph .ice{width:100%}
+.td-score:not(.td-filled,.td-current) .ice{opacity:.34}
+.sp-card .ice,.shMark .ice,.seenBadge .ice{width:1.64vw}
+.sp-seen .ice{margin-right:.27vw}
+.shCheck .ice,.shTab .ice,.safe-key .ice,.tsKeys .ice{width:1.88vw}
+.shHelp .ice,aside p .ice,footer .ice{width:1.16em;margin:0 .14em;vertical-align:-.22em}
+#options .ice{width:1.47vw}
+#options .arrange .ice{width:1.25vw}
+#tvSettings .tsSearch .ice{width:2.17vw;margin-right:1.04vw}
+#options .disclosure{display:flex;align-items:center}

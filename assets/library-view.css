@@ -1,0 +1,55 @@
+.shelving>header,.shelving>nav,.shelving>main,.shelving>section,.shelving>footer,.searching>#shelf{visibility:hidden}
+#shelf{position:absolute;z-index:4;left:0;top:0;width:100vw;height:100vh;overflow:hidden;background:linear-gradient(180deg,#06132185,#06132665 23%,#051020ed 78%,#040914);letter-spacing:-.02em}
+#shelf[hidden]{display:none}
+.shBar,.shGlass,.shTab,.shFoot,.shProvider,.shCheck,.shMark,.shFallback{display:flex;align-items:center}
+.shBar{position:absolute;left:0;top:2.55vw;width:100%;justify-content:center}
+.shGlass{border-radius:4vw;padding:.39vw}
+.shTab{justify-content:center;height:3.34vw;padding:0 1.54vw;font-size:1.41vw;font-weight:500;cursor:pointer;border-radius:3vw;white-space:nowrap;transition:transform .115s ease-out}
+.shTab:last-child{padding:0 1.06vw}
+.shTab.lit,.shProvider.lit{transform:scale(1.035)}
+.shLead{position:absolute;left:5.75vw;width:88.5vw;top:8.6vw}
+.shTitle,.shCaption,.shName,.shDetail,.shService,.shProviderName{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.shTitle{font-size:3.12vw;line-height:1.2;letter-spacing:-.045em;font-weight:600;text-shadow:0 .12vw .6vw #02081242}
+.shCaption{font-size:1.34vw;line-height:1.52;color:#e3eff7;margin-top:.32vw}
+.shStage{position:absolute;left:0;top:15.05vw;width:100%;height:41.2vw;overflow:hidden}
+.shTrack,.shSkeletons{display:flex;flex-wrap:wrap;width:90.16vw;margin:1.5vw auto 0}
+.shTrack{transition:transform .15s cubic-bezier(.2,.8,.2,1)}
+.shPoster,.shProvider,.shSkeleton{flex:none;position:relative;cursor:pointer;overflow:hidden;width:16.5vw;height:24.75vw;margin:0 .75vw 1.85vw;border-radius:1.32vw;transition:transform .115s ease-out;background:linear-gradient(150deg,#33566c,#152338)}
+.shSkeletons,.shPending .shTrack{display:none}
+.shPending .shSkeletons{display:flex;pointer-events:none}
+.shSkeleton{background:linear-gradient(155deg,#ffffff17,#c1d9ff08 72%),#171920;box-shadow:inset 0 0 0 1px #ffffff12}
+.shSkeleton:before,.shSkeleton:after{content:'';position:absolute;left:1vw;bottom:4.7vw;width:71%;height:1.13vw;border-radius:1vw;background:#ffffff1a}
+.shSkeleton:after{bottom:2.9vw;height:.8vw;width:43%;background:#ffffff10;box-shadow:0 1.51vw #ffffff0d}
+.shPending .shCaption:before{content:'';display:block;width:24vw;height:1.06vw;border-radius:1vw;margin-top:.7vw;background:#ffffff14}
+@media(prefers-reduced-motion:no-preference){
+ body:not(.still) .shPending .shSkeletons{animation:shPulse 1s ease-in-out infinite alternate}
+}
+@keyframes shPulse{to{opacity:.72}}
+.shPoster img,.shPoster:after{position:absolute;top:0;left:0;width:100%;height:100%;object-fit:cover}
+.shPoster:after{content:'';background:linear-gradient(transparent 41%,#02060d9c 65%,#02050bf7 96%);border-radius:inherit;box-shadow:inset 0 0 0 1px #effaff26}
+.shPoster.lit{transform:scale(1.05);box-shadow:0 0 0 .27vw #d2fff1,0 .22vw 1.37vw #93ffe34f}
+.shFallback{height:68%;justify-content:center;text-align:center;padding:1.2vw;font-size:1.85vw}
+.shLabel{position:absolute;z-index:1;bottom:1.15vw;left:1vw;width:14.5vw;line-height:1.42}
+.shName{font-weight:600;font-size:1.5vw}
+.shDetail,.shService{font-size:1.21vw;color:#dfeafa}
+.shService{color:#97ffdd}
+.shMark{position:absolute;top:.82vw;right:.82vw;width:2.6vw;height:2.6vw;border-radius:50%;background:#081122c9;color:#abffdf;justify-content:center}
+.shFoot{position:absolute;bottom:0;left:0;width:100%;height:11vw;padding:4.5vw 5.75vw 0;justify-content:center;white-space:pre;background:linear-gradient(transparent,#030813eb 53%,#030813 82%);pointer-events:none}
+.shHelp{padding:.52vw 1.3vw;border-radius:4vw;font-size:1.14vw}
+.shMessage{position:absolute;top:28vw;left:22vw;width:56vw;text-align:center;line-height:1.5;color:#eef8ff;font-size:1.8vw;pointer-events:none}
+.shProviders .shStage{height:31.3vw}
+.shProvider{width:21vw;height:6.25vw;margin-bottom:1.5vw;justify-content:space-between;padding:0 1.25vw;border:1px solid #e2f4ff30}
+.shProviderName{font-weight:500;max-width:15.3vw;font-size:1.52vw}
+.shCheck{width:2.15vw;height:2.15vw;border-radius:50%;justify-content:center;border:1px solid currentColor;opacity:.5}
+.shProvider.checked .shCheck{background:var(--milk);color:white;opacity:1;border-color:#fff6}
+.shProvider.checked.lit .shCheck{background:#0001;color:#15161a}
+body:not(.still) .shGlass{animation:shEnter .17s ease-out}
+@keyframes shEnter{from{transform:translateY(-.45vw);opacity:0}to{transform:none;opacity:1}}
+/* Avoid rasterizing the entire moving poster stack and blurring the title
+   on every repeat. Glass and the full focus effect return once at rest. */
+#shelf.shRapid{--frosted:none}
+.shStage,.cinema{contain:layout paint}
+.shPoster,.findCard{contain:layout style}
+#shelf.shRapid :is(.shTrack,.shPoster,.shProvider,.shTab){transition:none}
+#shelf.shRapid .shPoster.lit:before{display:none}
+#shelf.shRapid .shPoster.lit .shLabel{background:#12141d96}

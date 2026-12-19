@@ -1,0 +1,3 @@
+<resources>
+ <string name="home_return_description">Kehrt bei Erscheinen der Amazon-Startseite automatisch zu SchleimOS zurück. Wertet nur den Fensterwechsel des Amazon-Launchers aus. Liest weder Bildschirminhalte noch Tasteneingaben.</string>
+</resources>

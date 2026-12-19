@@ -1,0 +1,88 @@
+![SchleimOS · Dein Kino auf dem Fire TV](docs/images/schleimos.svg)
+
+# SchleimOS
+
+[Auf dem Stick installieren](#auf-dem-stick-installieren) · [Bedienung](#bedienung) · [Lokal entwickeln](#lokal-entwickeln) · [Datenschutz](#datenschutz)
+
+SchleimOS bringt Filme und Serien aus deinen Streamingdiensten auf eine gemeinsame Startseite. Such nach einem Titel, sieh nach, wo er läuft, und öffne ihn direkt in der passenden App. Deine Merkliste und Bewertungen bleiben auf dem Stick.
+
+[![Die Startseite mit Filmvorschau, Direktzugriff auf die Merkliste und der ersten Reihe von Entdecken](Startseite.png)](Startseite.png)
+
+## Bedienung
+
+| Taste | Was passiert |
+| --- | --- |
+| ↑ auf der Startseite | Suche, Merkliste, Apps, Cast und Einstellungen öffnen |
+| ↓ auf der Startseite | In Filmen, Serien, Neuheiten und Empfehlungen stöbern |
+| OK | Details, Anbieter und ähnliche Titel ansehen |
+| OK halten | Einen Titel merken, als gesehen markieren oder den Trailer öffnen |
+| ▶ | Bei einem eindeutigen Angebot direkt zur Streaming-App wechseln |
+| Zurück | Einen Schritt zurückgehen und auf der Startseite in SchleimOS bleiben |
+
+Wähle unter **Einstellungen → SchleimOS → Meine Dienste** deine Anbieter. Ohne Auswahl zeigt SchleimOS alle an. Bei Diensten ohne passenden Direktlink öffnet sich die App, in der du den Titel suchen kannst. Die Anmeldung und Wiedergabe übernimmt der jeweilige Anbieter.
+
+| Filmdetails | Einstellungen |
+| --- | --- |
+| [![Filmdetails mit Anbietern und Bewertung](FilmDetails.png)](FilmDetails.png) | [![Einstellungen in SchleimOS](Einstellungen.png)](Einstellungen.png) |
+
+[Handy als Fernbedienung](Anleitung.md#handy-als-fernbedienung) · [Bluetooth und Controller](Anleitung.md#bluetooth-und-eingabe) · [Bildschirm spiegeln](Anleitung.md#bildschirm-spiegeln) · [Weltraumszenen](Weltraum/Alle.mp4)
+
+## Auf dem Stick installieren
+
+Getestet mit dem **Fire TV Stick der 3. Generation** unter Fire OS 7.7.1.8. SchleimOS ist eine Launcher-App. Fire OS bleibt für Systemfunktionen, Updates und geschützte Dialoge zuständig. Die optionale [automatische Rückkehr mit der Home-Taste](Anleitung.md#home-taste-und-einstellungen) benötigt eine eigene Freigabe.
+
+1. [APK lokal bauen](#lokal-entwickeln). Der private Signaturschlüssel und die Android-Werkzeuge sind nicht im Repository enthalten.
+2. Stick und PC mit demselben vertrauenswürdigen Netzwerk verbinden. Auf dem Stick [ADB-Debugging einschalten](https://developer.amazon.com/docs/fire-tv/connecting-adb-to-device) und die IP-Adresse unter **Mein Fire TV → Info → Netzwerk** ablesen.
+3. Im Projektordner in PowerShell ausführen und die Anfrage des eigenen PCs am Fernseher bestätigen.
+
+```powershell
+$adresse = Read-Host "IP-Adresse des Fire TV"
+./Installieren.ps1 -Adresse $adresse
+```
+
+Die Installation ändert keine Amazon-Dienste oder DNS-Einstellungen. Die in [Netzwerk.md](Netzwerk.md) dokumentierten Änderungen betreffen den separaten Testaufbau.
+
+## Lokal entwickeln
+
+Für die Vorschau unter Windows brauchst du Node.js, npm und Edge. Öffne [assets/index.html](assets/index.html) lokal und navigiere mit den Pfeiltasten, Enter, M und Escape. Die automatisierten Tests simulieren den Katalog und die Gerätefunktionen.
+
+```powershell
+npm ci
+npm test
+node flows.cjs
+node tests-v3.cjs
+node tests/settings.cjs
+```
+
+Für den Android-Build erwartet [build.ps1](build.ps1) diese lokalen Werkzeuge. Lege die entpackten Verzeichnisse unter `.tools/` ab.
+
+| Verzeichnis | Inhalt |
+| --- | --- |
+| `jdk17/` | JDK 17 mit `bin/java.exe` |
+| `android-14/` | Android Build Tools 34 mit `aapt.exe`, D8, zipalign und apksigner |
+| `android-34/` | Android-Plattform 34 mit `android.jar` |
+| `platform-tools/` | ADB für die Installation |
+
+Installiere Rust mit rustup und führe dann diese Schritte aus.
+
+```powershell
+rustup target add wasm32-unknown-unknown
+./build.ps1
+node rust/ranking.test.cjs
+node tests/packaged.cjs
+```
+
+Der erste Build erzeugt einen eigenen Schlüssel und eine signierte `SchleimOS.apk`. Sichere `.tools/local.jks` und `.tools/local.pass` privat. Für Updates einer installierten App brauchst du denselben Schlüssel.
+
+## Projektstruktur
+
+- [assets/](assets/) enthält die TV-Oberfläche, die Handysteuerung und die lokalen Medien.
+- [src/](src/) verbindet die Oberfläche mit Fire OS, dem Katalog, den Streaming-Apps und dem Cache.
+- [rust/](rust/) enthält das lokale Ranking für Empfehlungen und die Vergleichstests für WebAssembly.
+- [tests/](tests/) prüft unter anderem die Navigation, den gepackten Build und die Sicherungslogik.
+
+## Datenschutz
+
+SchleimOS zeigt keine eigenen Werbeflächen. Der deutsche Katalog und die Online-Suche verwenden JustWatch. Suchtexte werden dabei an JustWatch übermittelt. Trailer können weitere Dienste wie YouTube aufrufen. Bewertungen, Merkliste und der Gesehen-Status werden lokal gespeichert. Die optionale Handysteuerung nutzt unverschlüsseltes HTTP und gehört ausschließlich ins private Heimnetz.
+
+[Anleitung](Anleitung.md) · [Datenverbindungen](Anleitung.md#datenverbindungen) · [Sicherung](Anleitung.md#datenschutz--backup) · [Messungen am Stick](Messung.md)

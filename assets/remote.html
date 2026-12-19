@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070f1c">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' 'self'; img-src data: 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'">
+<title>SchleimOS · Fernbedienung</title>
+<link rel="stylesheet" href="ice.css">
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--mint:#79ffcf;--muted:#b3c9dc;--glass:rgba(255,255,255,.125);--line:1px solid #ffffff2b;--active:rgba(255,255,255,.91)}
+body{margin:0;background:#070f1c;color:#f5fbff;font:16px system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+body:before{content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;background:radial-gradient(ellipse at 85% -5%,#16636699,transparent 58%),radial-gradient(ellipse at 0% 90%,#252f6180,transparent 55%)}
+[hidden]{display:none!important}
+main{max-width:458px;margin:auto;padding:max(16px,env(safe-area-inset-top)) 18px max(16px,env(safe-area-inset-bottom));display:flex;flex-direction:column;justify-content:center;min-height:100vh;min-height:100svh}
+header,.brand,.bar,.search,.actions,.keys{display:flex;align-items:center;gap:8px}
+header{justify-content:space-between;margin-bottom:clamp(12px,3vh,24px)}
+.brand{font-size:21px;letter-spacing:-.8px;font-weight:750;gap:0}
+.brand span{color:var(--mint)}
+.ice{width:24px}
+svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;pointer-events:none;flex:none}
+.brand svg{width:34px;height:34px;margin-right:8px;stroke:none}
+button,input{font:inherit;color:inherit;border:0;background:none;min-width:0}
+button{cursor:pointer;min-height:46px;display:flex;align-items:center;justify-content:center;gap:7px;touch-action:manipulation;user-select:none;-webkit-user-select:none;border:var(--line);border-radius:18px;background:var(--glass);font-size:14px;font-weight:600;transition:transform .09s,background-color .09s}
+button:active{transform:scale(.94);background-color:#82ffe230}
+button:focus-visible,input:focus-visible{outline:2px solid var(--mint);outline-offset:1px}
+button:disabled{opacity:.55}
+.primary{background:var(--active);color:#121318;border-radius:26px;border:none}
+.primary:active{background:#ffffffb8}
+#leave{font-size:13px;border:0;background:none;color:#b8d7e5;padding:0 6px}
+#leave .ice{width:19px}
+form,.panel{background:var(--glass);border:var(--line);border-radius:26px;backdrop-filter:blur(18px) saturate(.78);-webkit-backdrop-filter:blur(18px) saturate(.78)}
+#pair{position:relative;overflow:hidden;padding:0 24px 24px;text-align:center}
+.orbit{height:154px;margin:0 -24px;overflow:hidden;position:relative;background:radial-gradient(ellipse at bottom,#63fddd55,transparent 74%),radial-gradient(1px 1px at 30% 20%,white,transparent) 0 0/61px 55px,radial-gradient(1.5px 1.5px at 50% 30%,#bbffe3,transparent) 0 0/93px 84px}
+.orbit:before,.orbit:after{content:"";position:absolute;width:112px;height:112px;border-radius:100%;left:50%;top:54%;transform:translate(-50%,-50%) rotate(-18deg);background:radial-gradient(circle at 30% 85%,#09233d 10%,#156577 58%,#7efad8 82%,#fff);box-shadow:0 0 46px #7edfc04d}
+.orbit:after{width:220px;height:35px;background:none;border:3px solid #bdffed99;border-top-color:transparent;box-shadow:0 5px 0 -2px #b0fada80}
+h1{font-size:25px;letter-spacing:-.7px;margin:16px 0 8px}
+p{font-size:14px;line-height:1.5;margin:0;color:var(--muted)}
+#pin{display:block;width:100%;text-align:center;letter-spacing:.3em;padding:.35em 0 .35em .3em;font:600 28px monospace;border-radius:14px;background:#0002;border:var(--line);margin:22px 0 12px}
+#pin::placeholder{color:#8095a8}
+#pair button{width:100%;font-size:16px;min-height:52px}
+#remote{display:grid;gap:clamp(10px,2vh,18px)}
+.search{padding:4px;gap:2px}
+.search button{width:46px;border-radius:17px;flex:none}
+#typing{border:0;background:none}
+#query{width:100%;padding:10px 6px;border-radius:12px}
+#query::placeholder{color:var(--muted)}
+.bar button{flex:1;flex-direction:column;padding:11px 0;gap:6px;font-size:clamp(10px,3vw,12px)}
+.bar button:last-child{flex:1.2}
+.bar .ice{color:var(--mint);width:22px;height:22px}
+.pad{width:min(80vw,38vh,320px);min-width:211px;aspect-ratio:1;position:relative;justify-self:center;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);background:var(--glass);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:var(--line);border-radius:50%;box-shadow:inset 0 2px 6px #ceffff12,0 12px 30px #0003;overflow:hidden;touch-action:none}
+.pad button{border:0;background:none;position:absolute;inset:0;clip-path:polygon(0 0,100% 0,50% 50%);align-items:flex-start;padding:8% 0 0;touch-action:none;border-radius:0;transform:rotate(var(--angle,0deg))}
+.pad button:active,.pad button:focus-visible{background:#79ffcf22;color:var(--mint)}
+.pad .ice{width:30px;height:30px;stroke-width:2.5}
+.pad #ok{position:relative;grid-area:2/2;clip-path:none;inset:auto;align-items:center;background:var(--active);color:#121318;padding:0;border-radius:50%;font-size:22px;box-shadow:0 0 0 5px #0001,0 0 24px #ffffff30}
+.pad #ok:active{transform:scale(.92)}
+.actions button{flex:1;min-height:52px}
+.actions button:nth-child(2){flex:0 0 23%;color:var(--mint)}
+.hint{text-align:center;font-size:12px;text-wrap:balance}
+#files{grid-column:1/-1;min-width:0}
+#files summary{cursor:pointer;display:flex;align-items:center;gap:10px;font-size:14px;font-weight:600;min-height:48px;padding:0 16px}
+#files summary::-webkit-details-marker{display:none}
+#files summary .ice{width:20px;color:var(--mint)}
+#files summary .ice:last-child{margin-left:auto;color:var(--muted)}
+#files[open] summary .ice:last-child{transform:none}
+#files>div{border-top:1px solid #ffffff20;padding:16px}
+#files h2{margin:0 0 6px;font-size:16px}
+#files button{margin-top:12px;width:100%;border-radius:14px}
+#files output{display:block;color:var(--mint);overflow-wrap:anywhere;white-space:pre-wrap;font-size:14px;line-height:1.45}
+#files output:not(:empty){margin-top:10px}
+#files output.error{color:#ffd7b7}
+#notice{position:fixed;z-index:5;left:50%;bottom:max(15px,env(safe-area-inset-bottom));transform:translateX(-50%);border-radius:15px;background:#fff2df;color:#402000;padding:12px 16px;width:max-content;max-width:90vw;font-size:14px;box-shadow:0 4px 28px #0005}
+#board{padding:8px 3px}
+.keys{gap:3px;margin:5px 0}
+.keys button{flex:1;border-radius:8px;padding:0;min-height:42px}
+.keys:last-child button:nth-child(2){flex:3}
+@media(max-height:700px){header{margin-bottom:8px}.bar button{padding:7px 0}#remote{gap:10px}main{padding-top:8px;padding-bottom:8px}}
+@media(orientation:landscape) and (max-height:520px) and (min-width:600px){
+ main{max-width:810px}#remote{grid-template-columns:1fr 1fr;align-items:center}.pad{grid-area:1/2/5/3;width:min(64vh,300px)}#board{grid-area:5/1/6/3}#pair{max-width:390px;margin:auto}.orbit{display:none}
+}
+@media(prefers-reduced-motion:reduce){button{transition:none}}
+</style>
+</head>
+<body>
+<main>
+<header>
+ <div class="brand" aria-label="SchleimOS"><svg viewBox="0 0 100 100"><path fill="#79ffcf" d="M6 65Q14 15 50 15T94 65Q99 93 76 86Q65 78 55 86Q50 91 45 86Q35 78 24 86Q1 93 6 65"/><path stroke="#082435" stroke-width="9" d="M36 47v10m28-10v10"/><path stroke="#fff" stroke-width="5" d="M24 39Q27 33 33 30"/></svg></div>
+ <button id="leave" hidden><i class="ice ic-logout" aria-hidden="true"></i>Trennen</button>
+</header>
+<form id="pair" autocomplete="off">
+ <div class="orbit"></div>
+ <h1>Handy verbinden</h1>
+ <p>Gib die sechsstellige PIN ein, die SchleimOS auf deinem Fernseher zeigt.</p>
+ <input id="pin" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="······" enterkeyhint="go" aria-label="PIN vom Fernseher" required>
+ <button class="primary">Verbinden</button>
+</form>
+<section id="remote" hidden>
+ <form class="search" autocomplete="off">
+  <button type="button" id="typing" aria-label="QWERTZ-Tastatur" aria-expanded="false" aria-controls="board"><i class="ice ic-keyboard" aria-hidden="true"></i></button>
+  <input id="query" type="search" enterkeyhint="search" placeholder="Film oder Serie suchen" aria-label="Suchbegriff" maxlength="64">
+  <button class="primary" aria-label="Suchen"><i class="ice ic-search" aria-hidden="true"></i></button>
+ </form>
+ <div id="board" class="panel" hidden></div>
+ <div class="bar">
+  <button data-key="101"><i class="ice ic-clip" aria-hidden="true"></i>Mediathek</button>
+  <button data-key="102"><i class="ice ic-mark" aria-hidden="true"></i>Merkliste</button>
+  <button data-key="103"><i class="ice ic-moon" aria-hidden="true"></i>Ruhebild</button>
+  <button data-key="104"><i class="ice ic-quick" aria-hidden="true"></i>Schnellmenü</button>
+ </div>
+ <div class="pad" aria-label="Steuerkreuz">
+  <button data-key="19" aria-label="Oben"><i class="ice ic-up" aria-hidden="true"></i></button>
+  <button data-key="22" aria-label="Rechts" style="--angle:90deg"><i class="ice ic-up" aria-hidden="true"></i></button>
+  <button data-key="20" aria-label="Unten" style="--angle:180deg"><i class="ice ic-up" aria-hidden="true"></i></button>
+  <button data-key="21" aria-label="Links" style="--angle:270deg"><i class="ice ic-up" aria-hidden="true"></i></button>
+  <button id="ok" data-key="23">OK</button>
+ </div>
+ <div class="actions">
+  <button data-key="4"><i class="ice ic-back" aria-hidden="true"></i>Zurück</button>
+  <button data-key="126" aria-label="Suchtreffer direkt abspielen"><i class="ice ic-play" aria-hidden="true"></i></button>
+  <button data-key="82"><i class="ice ic-menu" aria-hidden="true"></i>Menü</button>
+ </div>
+ <p class="hint">Bei Suchtreffern öffnet OK die Details. Mit <i class="ice ic-play" aria-label="Wiedergabe" style="width:1.15em"></i> startest du direkt.</p>
+ <details id="files" class="panel">
+  <summary><i class="ice ic-shield" aria-hidden="true"></i>Sicherung &amp; Updates<i class="ice ic-down" aria-hidden="true"></i></summary>
+  <div>
+   <h2>Verschlüsselte Sicherung</h2>
+   <p>Wähle am Fernseher „Sicherung erstellen“. Notiere den geheimen 24-stelligen Code und bewahre ihn getrennt von der Datei auf. Tippe dann hier auf „Speichern“.</p>
+   <button id="backup" class="primary">Speichern</button>
+   <output for="backup"></output>
+  </div>
+  <div>
+   <h2>Wiederherstellen</h2>
+   <p>Wähle deine .schleim-Datei zum Senden aus. Gib den Code danach ausschließlich mit der TV-Fernbedienung am Fernseher ein.</p>
+   <input type="file" id="restore" accept=".schleim" hidden>
+   <button id="restoreBtn">Sicherung auswählen und senden</button>
+   <output for="restore"></output>
+  </div>
+  <div>
+   <h2>Update prüfen</h2>
+   <p>Sende eine SchleimOS-APK mit bis zu 8 MiB zur Prüfung an den Fernseher. Die Datei wird dabei nicht installiert.</p>
+   <input type="file" id="update" accept=".apk" hidden>
+   <button id="updateBtn">APK auswählen und prüfen</button>
+   <output for="update"></output>
+  </div>
+ </details>
+</section>
+</main>
+<div role="status" id="notice" hidden></div>
+<script>
+'use strict'
+const el=id=>document.getElementById(id)
+const pair=el('pair'),pin=el('pin'),query=el('query'),board=el('board')
+let token='',timer,hold,pending=0,queue=Promise.resolve(),transfer
+try{token=sessionStorage.getItem('schleim')||''}catch(e){}
+function stop(){clearTimeout(hold)}
+function notify(message){
+ clearTimeout(timer)
+ el('notice').textContent=message
+ el('notice').hidden=!message
+ timer=setTimeout(()=>{el('notice').hidden=true},4000)
+}
+function keyboard(show){
+ board.hidden=!show
+ el('typing').setAttribute('aria-expanded',String(show))
+}
+function session(value){
+ stop()
+ if(transfer)transfer.abort()
+ el('files').open=false
+ for(const out of el('files').querySelectorAll('output'))out.textContent=''
+ token=value
+ try{if(token)sessionStorage.setItem('schleim',token);else sessionStorage.removeItem('schleim')}catch(e){}
+ pair.hidden=!!token
+ el('remote').hidden=el('leave').hidden=!token
+ pin.value=query.value=''
+ keyboard(false)
+ notify('')
+}
+session(token)
+el('leave').onclick=()=>{
+ const previous=token
+ session('')
+ post('leave',previous+':').then(res=>{if(!res.ok)notify('Bitte auch am TV trennen.')}).catch(()=>notify('Bitte auch am TV trennen.'))
+}
+async function post(path,body){
+ const abort=new AbortController()
+ const timeout=setTimeout(()=>abort.abort(),3500)
+ try{
+  return await fetch('/'+path,{method:'POST',headers:{'Content-Type':'text/plain'},body,signal:abort.signal,redirect:'error',cache:'no-store',credentials:'omit'})
+ }finally{clearTimeout(timeout)}
+}
+async function exchange(path,file){
+ if(!token||transfer)return
+ const out=el('files').querySelector('output[for="'+path+'"]')
+ function result(message,error=false){
+  out.classList.toggle('error',error)
+  out.textContent=message
+ }
+ if(path!=='backup'){
+  const [suffix,limit]=path==='restore'?['.schleim',2097200]:['.apk',8388608]
+  if(!file||!file.name.toLowerCase().endsWith(suffix))return result('Wähle eine '+suffix+'-Datei aus.',true)
+  if(!file.size||file.size>limit)return result('Die Datei ist leer oder zu groß. Maximal '+limit.toLocaleString('de-DE')+' Byte sind möglich.',true)
+ }
+ const active=token
+ const abort=transfer=new AbortController()
+ const timeout=setTimeout(()=>abort.abort(),35000)
+ const buttons=el('files').querySelectorAll('button')
+ buttons.forEach(b=>b.disabled=true)
+ result(path==='backup'?'Sicherung wird abgerufen …':path==='restore'?'Sicherung wird gesendet …':'APK wird geprüft …')
+ try{
+  const res=await fetch('/'+path,{
+   method:'POST',headers:{'X-Schleim-Token':active,'Content-Type':'application/octet-stream'},
+   body:file||new Uint8Array(0),signal:abort.signal,redirect:'error',cache:'no-store',credentials:'omit'
+  })
+  if(token!==active)return
+  if(res.status===401){session('');notify('Bitte erneut mit der PIN verbinden.');return}
+  if(!res.ok||path!=='backup'||!/^application\/octet-stream\b/i.test(res.headers.get('Content-Type')||'')){
+   const message=(await res.text()).trim()
+   if(token!==active)return
+   if(!res.ok||path==='backup')return result(message||'Der Fernseher konnte die Anfrage nicht verarbeiten.',true)
+   if(path==='update')return result(message||'Der Fernseher hat kein Prüfergebnis übermittelt.',!message)
+   return result(message||'Sicherung gesendet. Gib den Code jetzt am Fernseher ein.')
+  }
+  const blob=await res.blob()
+  if(token!==active)return
+  if(!blob.size||blob.size>2097200)return result('Die empfangene Sicherung hat eine ungültige Größe.',true)
+  const link=document.createElement('a')
+  link.href=URL.createObjectURL(blob)
+  link.download='SchleimOS-'+new Date().toISOString().slice(0,10)+'.schleim'
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  setTimeout(()=>URL.revokeObjectURL(link.href),60000)
+  result('Download gestartet. Prüfe, ob die Datei gespeichert wurde.')
+ }catch(e){
+  if(token===active)result(abort.signal.aborted?'Zeitüberschreitung nach 35 Sekunden. Prüfe den Status am Fernseher.':'Übertragung fehlgeschlagen. Prüfe die WLAN-Verbindung.',true)
+ }finally{
+  clearTimeout(timeout)
+  transfer=null
+  buttons.forEach(b=>b.disabled=false)
+ }
+}
+el('backup').onclick=()=>exchange('backup')
+for(const path of ['restore','update']){
+ const picker=el(path)
+ el(path+'Btn').onclick=()=>picker.click()
+ picker.onchange=()=>{
+  const file=picker.files[0]
+  picker.value=''
+  if(file)exchange(path,file)
+ }
+}
+pair.onsubmit=async e=>{
+ e.preventDefault()
+ const button=pair.querySelector('button')
+ if(button.disabled)return
+ button.disabled=true
+ try{
+  const res=await post('pair',pin.value)
+  if(res.status===429)return notify('Zu viele Versuche. Bitte kurz warten.')
+  if(!res.ok){pin.select();return notify('Prüfe die PIN auf dem Fernseher.')}
+  const data=await res.json()
+  if(!data.token||typeof data.token!=='string')throw Error()
+  pin.blur()
+  session(data.token)
+ }catch(e){notify('SchleimOS ist nicht erreichbar. Prüfe das WLAN.')}
+ finally{button.disabled=false}
+}
+function send(value,path='key'){
+ if(!token||pending>=4)return
+ const active=token
+ pending++
+ queue=queue.then(async()=>{
+  if(active!==token)return
+  const res=await post(path,active+':'+value)
+  if(res.status===401){session('');notify('Bitte erneut mit der PIN verbinden.')}
+  else if(!res.ok){stop();notify('Öffne SchleimOS auf dem Fernseher.')}
+  else notify('')
+ }).catch(()=>{stop();notify('Keine Verbindung. Prüfe das WLAN.')}).finally(()=>pending--)
+}
+for(const b of document.querySelectorAll('[data-key]')){
+ const k=b.dataset.key
+ if(+k>=19&&+k<=22){
+  b.onpointerdown=e=>{
+   if(!e.isPrimary||e.button!==0)return
+   b.setPointerCapture(e.pointerId)
+   stop()
+   send(k)
+   hold=setTimeout(function repeat(){if(!pending)send(k);hold=setTimeout(repeat,145)},400)
+  }
+  b.onlostpointercapture=b.onpointercancel=b.onpointerup=stop
+  b.oncontextmenu=e=>e.preventDefault()
+  b.onclick=e=>{if(!e.detail)send(k)}
+ }else b.onclick=()=>send(k)
+}
+window.addEventListener('blur',stop)
+document.addEventListener('visibilitychange',stop)
+el('typing').onclick=()=>keyboard(board.hidden)
+query.onfocus=()=>keyboard(false)
+function search(){
+ const term=query.value.trim()
+ if(term.length===1)return notify('Bitte mindestens zwei Zeichen eingeben.')
+ query.blur()
+ keyboard(false)
+ if(term)send(term,'text')
+ else send(100)
+}
+query.form.onsubmit=e=>{e.preventDefault();search()}
+for(const line of ['1234567890','QWERTZUIOPÜ','ASDFGHJKLÖÄ','YXCVBNMẞ.-',['Löschen','Leertaste','⌫']]){
+ const row=document.createElement('div')
+ row.className='keys'
+ for(const char of line){
+  const b=document.createElement('button')
+  if(char==='⌫'){
+   b.innerHTML='<i class="ice ic-erase" aria-hidden="true"></i>'
+   b.setAttribute('aria-label','Zeichen löschen')
+  }else b.textContent=char
+  b.onclick=()=>{
+   if(char==='Löschen')query.value=''
+   else if(char==='⌫')query.value=Array.from(query.value).slice(0,-1).join('')
+   else if(query.value.length<64)query.value+=char==='Leertaste'?' ':char.toLowerCase()
+   query.scrollLeft=query.scrollWidth
+  }
+  row.appendChild(b)
+ }
+ board.appendChild(row)
+}
+</script>
+</body>
+</html>

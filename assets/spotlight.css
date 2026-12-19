@@ -1,0 +1,90 @@
+#spotlight{
+  position:absolute;z-index:0;left:0;top:0;width:100vw;height:100vh;overflow:hidden;
+  color:#fcfdff;letter-spacing:-.02em
+}
+#spotlight:empty,.orbiting #spotlight{display:none}
+.sp-art,.sp-shade{position:absolute;top:0;right:0;pointer-events:none}
+.sp-art{
+  width:74vw;height:41.625vw;
+  -webkit-mask-image:linear-gradient(to right,transparent,#000 43%);
+  mask-image:linear-gradient(to right,transparent,#000 43%)
+}
+.sp-art img,.sp-card img{
+  position:absolute;top:0;left:0;width:100%;height:100%;object-fit:cover;
+  opacity:0;transition:opacity .32s ease
+}
+.sp-loaded img{opacity:1}
+.sp-art img{filter:saturate(.72)}
+.sp-shade{
+  width:100%;height:100%;
+  background:
+    linear-gradient(180deg,#0709119c,transparent 10vw,transparent 22vw,#0a0b1066 29vw,#090a0f 41.5vw),
+    linear-gradient(99deg,#101117ef 0%,#11141cdb 31%,#16192491 47%,#262e3e1a 65%,transparent 83%)
+}
+.sp-copy,.sp-problem{
+  position:absolute;left:5.5vw;top:8.6vw;width:48vw;height:23.8vw;
+  display:flex;flex-direction:column;justify-content:center;align-items:flex-start;
+  text-shadow:0 .13vw .65vw #01091c80
+}
+.sp-title,.sp-blurb,.sp-fallback{
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+  overflow-wrap:anywhere;word-break:break-word
+}
+.sp-title{
+  font-size:4.85vw;line-height:1.04;font-weight:700;letter-spacing:-.057em;
+  padding-bottom:.19vw;max-width:100%
+}
+.sp-title.sp-medium{font-size:3.88vw}
+.sp-title.sp-long{font-size:3.17vw}
+.sp-meta,.sp-actions,.sp-caption,#spotlight .sp-action,.sp-icon{display:flex;align-items:center}
+.sp-meta{max-width:100%;margin-top:.9vw;color:#ecf7ff;font-size:1.25vw;font-weight:500;line-height:1.7vw;white-space:nowrap}
+.sp-meta>*+*{margin-left:.86vw}
+.sp-meta .sp-provider[hidden]+*{margin-left:0}
+.sp-meta .sp-provider[hidden]:only-child{display:none}
+.sp-provider{
+  max-width:13vw;flex:none;overflow:hidden;text-overflow:ellipsis;
+  font-weight:650;letter-spacing:-.025em;font-size:1.22vw;line-height:1.95vw;
+  color:var(--aura,#afffff);padding:.03vw .76vw;border-radius:.68vw
+}
+.sp-type{font-weight:600}
+.sp-facts{overflow:hidden;text-overflow:ellipsis;white-space:pre}
+.sp-score{border-radius:.5vw;font-size:1.07vw;line-height:1.53vw;padding:.02vw .5vw}
+.sp-blurb{
+  margin-top:1.05vw;max-width:42.7vw;-webkit-line-clamp:3;
+  color:#e4e9f2;font-size:1.46vw;line-height:1.33;font-weight:400;letter-spacing:-.009em
+}
+.sp-actions{margin-top:1.73vw}
+#spotlight .sp-action{
+  position:static;justify-content:center;margin-right:1.05vw;padding:0 1.65vw;
+  height:3.82vw;min-width:11.2vw;font-size:1.42vw;font-weight:600;letter-spacing:-.024em;
+  border-radius:4vw;transition:transform .12s ease;cursor:pointer
+}
+#spotlight .sp-action.sp-focused{
+  transform:scale(1.055)
+}
+.sp-icon{justify-content:center;flex:none}
+.sp-icon[hidden]{display:none}
+.sp-label{margin-left:.69vw}
+.sp-shelf{position:absolute;left:5.5vw;top:34.42vw;width:89vw}
+.sp-caption{font-size:2.08vw;line-height:2.5vw;font-weight:600;letter-spacing:-.045em}
+.sp-row{display:flex;margin-top:1.16vw}
+.sp-card{
+  position:relative;width:16.68vw;height:25.02vw;border-radius:1.25vw;overflow:hidden;
+  cursor:pointer;background:linear-gradient(147deg,var(--glass,#203e56),var(--base,#0c1525))
+}
+.sp-card+.sp-card{margin-left:1.4vw}
+.sp-card:nth-child(even){background:linear-gradient(165deg,#343954,var(--base,#101923))}
+.sp-card:after{
+  content:'';position:absolute;top:0;left:0;right:0;bottom:0;
+  box-shadow:inset 0 0 0 1px #ffffff22;border-radius:inherit
+}
+.sp-fallback{
+  position:absolute;text-align:center;top:35%;left:1vw;width:14.68vw;transform:translateY(-50%);
+  font-size:1.77vw;font-weight:600;letter-spacing:-.035em;-webkit-line-clamp:4
+}
+.sp-card .sp-icon{
+  position:absolute;top:.82vw;right:.82vw;border-radius:50%;width:2.34vw;height:2.34vw;
+  background:#03091bca;color:var(--aura,#93ffe3)
+}
+body:not(.still) .sp-card,body:not(.still) .sp-copy{animation:spEnter .34s cubic-bezier(.16,.76,.26,1) backwards}
+@keyframes spEnter{from{transform:translateY(1.35vw);opacity:0}}

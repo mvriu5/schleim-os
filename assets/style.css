@@ -1,0 +1,86 @@
+*{box-sizing:border-box}
+html,body{height:100%;width:100%;overflow:hidden}
+body{margin:0;overflow:hidden;background:#060c18;color:white;font:1.55vw -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;user-select:none;letter-spacing:-.025em}
+#intro{position:absolute;top:0;left:0;width:100%;height:100%}
+header,button,footer,.bar,.tile,.row,#intro{display:flex;align-items:center}
+header,button,main,footer,section{position:absolute;left:5.5vw}
+header{top:2.68vw}
+header img{width:4.15vw}.yes{color:#90ffdc}
+button{left:auto;right:5.5vw;top:5.5vh;background:var(--milk);color:white;border:1px solid #ffffff47;box-shadow:inset 0 1px #ffffff30,0 .3vw 1.3vw #06172220;border-radius:4vw;font:inherit;font-size:1.32vw;font-weight:500;letter-spacing:-.018em;padding:.84vw 1.45vw;cursor:pointer}
+button svg{width:1.6vw;margin-right:.7vw}
+nav{position:absolute;top:5.5vh;right:5.5vw;display:flex}
+nav button{position:static;margin-left:.85vw}
+#grid,.tile{will-change:transform}
+button.focus{transform:scale(1.055);background:white;color:#0a1c2a}
+main{top:17.2vh}
+#clock{font-family:"Segoe UI Light",sans-serif-light,"Segoe UI",sans-serif;font-size:8.7vw;line-height:1.03;letter-spacing:-.49vw;font-weight:300;font-variant-numeric:tabular-nums;margin-left:-.39vw}
+#date{margin:.65vw 0 0 .1vw;color:#e3f0ff;font-size:1.87vw;font-weight:400}
+section{top:45.7vh;width:89vw}
+section:before{content:'';position:absolute;z-index:-1;top:-1.22vw;bottom:.13vw;left:-1.6vw;right:-1.6vw;border:1px solid #ffffff1e;border-radius:2.55vw;background:var(--milk);box-shadow:var(--shine);backdrop-filter:var(--frosted)}
+section{z-index:0}
+.bar{font-size:1.94vw;font-weight:600;letter-spacing:-.04em;justify-content:space-between;line-height:2.25vw}
+small,footer,p{color:#bdcbde;font-weight:400;font-size:1.25vw;letter-spacing:-.01em}
+small{font-variant-numeric:tabular-nums}
+#window{overflow:hidden;padding:1.3vw 1.45vw;margin:0 -1.45vw;height:22.72vw}
+#grid{display:flex;flex-wrap:wrap;transition:transform 155ms cubic-bezier(.22,.75,.22,1);margin-right:-1.35vw}
+.tile{width:16.72vw;height:9.4vw;margin:0 1.34vw 1.34vw 0;background:var(--milk);border-radius:1.54vw;justify-content:center;flex-direction:column;position:relative;cursor:pointer;box-shadow:inset 0 0 0 1px #ffffff20}
+.tile img{height:5vw;border-radius:1vw;margin-bottom:.53vw}
+.tile span,#status,.row span:first-child{max-width:92%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:1.36vw}
+.tile,button{transition:transform 125ms cubic-bezier(.16,.76,.26,1)}
+.tile.focus{transform:scale(1.073);box-shadow:0 0 0 .16vw #0c1929,0 0 0 .355vw #edfffa,0 .17vw 1vw .1vw #62ffdc6b}
+.tile.focus:after{content:'';position:absolute;top:0;left:0;right:0;bottom:0;border-radius:inherit;background:linear-gradient(155deg,#fff3,transparent 58%);pointer-events:none}
+footer{bottom:4.1vh;width:89vw}footer span{margin-right:1.85vw}
+b{display:inline-block;text-align:center;min-width:2.28vw;color:white;background:#e4ecfb24;padding:.14vw .47vw;border-radius:.54vw;margin-right:.35vw;font-size:1.04vw;font-weight:600}
+#status{margin-left:auto;margin-right:0;max-width:48vw;color:#f5fbff;font-weight:500}
+/* Keep the sheet and its shadow within TV overscan margins on all sides. */
+aside{position:absolute;z-index:3;right:5.5vw;top:6vh;bottom:6vh;width:44vw;border-radius:2.55vw;
+ display:flex;flex-direction:column;padding:2.22vw 2.45vw;transform:translateX(118%);
+ transition:transform .21s cubic-bezier(.22,.74,.24,1),visibility 0s .21s;visibility:hidden}
+aside h1{line-height:1.16}
+aside p{margin:1.13vw 0;line-height:1.26}
+aside p:last-child{margin:1.2vw 0 0}
+aside #options{flex:1;min-height:0;display:grid;grid-template-rows:repeat(8,minmax(0,1fr))}
+body:before{content:'';position:absolute;z-index:1;top:0;left:0;right:0;bottom:0;background:#01061595;opacity:0;pointer-events:none;transition:opacity .17s}
+.open:before{opacity:1;pointer-events:auto;background:#0306143d;z-index:2}
+.open>main,.open>nav,.open>section,.open>footer,.open>#spotlight,
+.open:has(#pairTV,#safetyTV)>aside{display:none}
+.open aside{visibility:visible;transform:none;transition-delay:0s}
+h1{font-size:2.55vw;font-weight:600;letter-spacing:-.045em;margin:0}
+p{margin:1.55vw 0;font-size:1.21vw}
+.row{min-width:0;padding:0 1.15vw;border-radius:1.13vw;justify-content:space-between;cursor:pointer}
+.row span:first-child{max-width:79%;font-size:1.53vw}
+.row span:last-child{font-size:1.25vw;font-weight:500;color:#b9c9de}
+.row span.yes{color:#90ffdc}
+.row span:last-child:before{content:'';display:inline-block;width:.55vw;height:.55vw;border-radius:50%;margin:0 .55vw .11vw 0;background:#71869c}
+.row span.yes:before{background:#69edbc}
+.row.focus{background:#f8fbff;color:#101e31}
+.row.focus span:last-child{color:#1b3249}
+.row.focus span.yes:before{background:#0bb380}
+.row span.disclosure:last-child{font-size:2vw;line-height:1;font-weight:400}
+.row span.disclosure:last-child:before{display:none}
+#intro{z-index:2;letter-spacing:-.05em}
+.still:before{transition:none}
+#intro{background:#060c18;justify-content:center;flex-direction:column;font-size:4vw;animation:fade .22s 1.17s forwards;pointer-events:none}
+.dance{position:relative;width:11vw;height:11vw}
+.dance svg{width:100%;height:100%;transform-origin:50% 87%;animation:hop 1s ease-in-out both}
+#wink{transform-origin:64px 52px;animation:wink .25s .65s both}
+.dance i{position:absolute;font:2.4vw Arial;left:-32%;top:0;color:#79ffcf;animation:spark .46s .21s both}
+.dance i:nth-child(2){left:105%;top:-12%;color:#fff3ab;animation-delay:.49s}
+.dance i:nth-child(3){left:124%;top:17%;font-size:1.55vw;animation-delay:.56s}
+@keyframes hop{
+ 0%{transform:scale(.6,.4)}
+ 11%{transform:translate(-17%,-15%) rotate(-14deg) scale(.93,1.08)}
+ 24%{transform:translateX(-22%) rotate(-7deg) scale(1.21,.77)}
+ 42%{transform:translate(12%,-30%) rotate(16deg) scale(.88,1.17)}
+ 56%{transform:translateX(20%) rotate(7deg) scale(1.2,.75)}
+ 71%{transform:translateY(-9%) rotate(-9deg) scale(.94,1.08)}
+ 82%{transform:scale(1.08,.91)}
+ 92%{transform:rotate(3deg) scale(.98,1.03)}
+ 100%{transform:none}
+}
+@keyframes wink{0%,100%{transform:none}30%,65%{transform:scale(1.6,.18) rotate(-8deg)}}
+@keyframes spark{0%{transform:scale(0)}40%{transform:translateY(-65%) rotate(60deg);opacity:1}100%{transform:translateY(-140%) rotate(125deg) scale(.3);opacity:0}}
+@keyframes fade{to{opacity:0;visibility:hidden}}
+.still *{transition:none!important}.still #intro,#intro.skip{display:none}
+
+

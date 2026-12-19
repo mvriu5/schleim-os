@@ -1,0 +1,124 @@
+:root{
+ --milk:rgba(255,255,255,.125);
+ --rim:transparent;
+ --frosted:blur(1.35vw) saturate(.78) brightness(.72);
+ --shine:0 .28vw .95vw #00000029,inset 0 0 .76vw #ffffff09;
+ --milk-focus:rgba(255,255,255,.90);
+ --shine-focus:0 .24vw .94vw #0004,0 0 1.2vw #ffffff14
+}
+/* Use the scene itself as the material. The keys share one blurred keyboard. */
+nav,#spotlight .sp-action,.sp-provider,.sp-score,
+#finder .glass,.shGlass,.shHelp,.shProvider:not(.lit),#pairTV .pairActions button{
+ background:var(--milk);border:1px solid var(--rim);box-shadow:var(--shine);
+ -webkit-backdrop-filter:var(--frosted);backdrop-filter:var(--frosted);
+ color:white;text-shadow:0 1px .32vw #0006
+}
+nav button.focus,#spotlight .sp-action.sp-focused,.shTab.lit,.shProvider.lit,
+.findKey.chosen,.row.focus,#pairTV .pairActions button.chosen{
+ background:var(--milk-focus);color:#101116;border-color:transparent;
+ box-shadow:var(--shine-focus);text-shadow:none
+}
+aside,#pairTV .pairPanel,#safetyTV .safe-panel,.qPanel,.td-sheet{
+ background:var(--milk);border:1px solid var(--rim);box-shadow:var(--shine);
+ -webkit-backdrop-filter:var(--frosted);backdrop-filter:var(--frosted)
+}
+body>header,body>nav{z-index:1}
+body>nav{border-radius:4vw;padding:.32vw;top:2.52vw}
+nav button{
+ margin:0;padding:.7vw 1.26vw;background:transparent;border:none;
+ box-shadow:none;text-shadow:inherit
+}
+/* One shared transparent 4 × 2 sprite for the two navigation bars. */
+nav button i{
+ display:block;flex:none;width:2.12vw;height:2.12vw;margin-right:.56vw;
+ background:url('navigation-ice.png') 0 0 / 400% 200% no-repeat
+}
+#saved i{background-position:33.333% 0}
+#apps i{background-position:66.667% 0}
+#cast i{background-position:100% 0}
+#backHome i{background-position:0 100%}
+#browser i{background-position:33.333% 100%}
+#store i{background-position:66.667% 100%}
+#gear i{background-position:100% 100%}
+nav button.focus i{filter:var(--ink-icon)}
+.tvSettingsOpen nav button.focus i{filter:none}
+nav button.focus{transform:scale(1.025)}
+/* A single hairline catches light on opposing curves, leaving the sides clear.
+   The pseudo-element draws the rim inside the glass without a second outline. */
+#spotlight .sp-action,.sp-provider,.sp-score,.td-type,.td-action,.td-sheet,.td-empty,.td-score,
+.td-clear,.shGlass,.shHelp,.shProvider,#pairTV .pairPanel,#pairTV .pairActions button{position:relative}
+#spotlight .sp-action,#pairTV .pairActions button{top:auto;right:auto}
+@supports (-webkit-mask-composite:xor) {
+nav:after,#spotlight .sp-action:after,.sp-provider:after,.sp-score:after,
+.shGlass:after,.shHelp:after,.shProvider:after,.td-type:after,.td-back:after,.td-action:after,
+.td-sheet:after,.td-window:after,.td-empty:after,.td-score:after,.td-clear:after,
+#finder .glass:after,aside:after,#pairTV .pairPanel:after,#pairTV .pairActions button:not(.chosen):after,
+.tsCard:not(.lit):after,.tsKeys:after,.tsSearch:not(.lit):after,
+.qPanel:after,.safe-panel:after,.safe-key:not(.safe-lit):after,#safeNotice:after{
+ content:"";position:absolute;inset:-1px;pointer-events:none;border-radius:inherit;
+ padding:1px;
+ background:linear-gradient(147deg,#ffffff88,#ffffff20 23%,#ffffff0d 55%,#ffffff18 75%,#ffffff61);
+ -webkit-mask:linear-gradient(white,white) content-box,linear-gradient(white,white);
+ -webkit-mask-composite:xor;mask-composite:exclude
+}
+aside:after{inset:0}
+#spotlight .sp-focused:after,#titleDetail .td-current:after,.shProvider.lit:after{display:none}
+}
+@supports not (-webkit-mask-composite:xor){
+ nav,#spotlight .sp-action,.sp-provider,.sp-score,#titleDetail *,#finder .glass,.shGlass,.shHelp,.shProvider,aside,#pairTV *{
+  --rim:rgba(255,255,255,.14)
+ }
+}
+body:not(.apps)>main,body:not(.apps)>section,body:not(.apps)>footer,
+body:not(.apps) #browser,body:not(.apps) #store,body:not(.apps) #backHome,
+.apps #apps,.apps #saved,.apps #find,.apps #cast,
+.apps #spotlight,.shelving #spotlight,.searching #spotlight,
+.orbiting #shelf,.orbiting #titleDetail,.orbiting #pairTV{display:none}
+body:before{z-index:2}
+#intro{z-index:20}
+body:not(.still) .sp-card:hover,body:not(.still) .td-action:active{transform:scale(1.035)}
+body:not(.still) .tile.focus:after,body:not(.still) .shPoster.lit:before{
+ content:"";position:absolute;z-index:2;pointer-events:none;top:0;left:0;right:0;bottom:0;
+ background:linear-gradient(145deg,#fff3,transparent 58%);border-radius:inherit;animation:lightIn .22s ease-out both
+}
+@keyframes lightIn{from{opacity:0;transform:translateY(.16vw)}to{opacity:1;transform:none}}
+/* Blend the selected title down to the same neutral tone as the grid. */
+#shelf,#finder.browsing{--frosted:blur(.68vw) brightness(.72)}
+#shelf,#finder.browsing{background:#0b0c11}
+#finder:not(.browsing){background:linear-gradient(170deg,#090b14a6,#171b285c 34%,#090a10d9 78%,#05060a)}
+.filmPreview{position:absolute;inset:0 0 auto;height:34vw;overflow:hidden;pointer-events:none}
+#finder:not(.browsing) .filmPreview{display:none}
+.filmPreview img{
+ position:absolute;right:0;top:0;width:63vw;height:100%;object-fit:cover;object-position:50% 30%;
+ filter:saturate(.55);animation:filmIn .31s ease-out both
+}
+@keyframes filmIn{from{opacity:0}to{opacity:1}}
+.filmPreview:after{
+ content:'';position:absolute;inset:0;
+ background:linear-gradient(0deg,#0b0c11 1%,transparent 66%),
+  linear-gradient(90deg,#101117,#171920 37%,#181b26a6 56%,#1216201f 85%),
+  linear-gradient(165deg,#262d40a8,#2027374d)
+}
+.shTab.picked:not(.lit){background:#ffffff2a;color:white;box-shadow:none}
+.shCaption,.movieSubtitle{color:#ebebef;text-shadow:0 1px .4vw #080911}
+.shTitle,.movieHeading{text-shadow:0 .14vw .72vw #02081969}
+.shPoster.lit,.findCard.chosen{
+ transform:translateY(-.1vw) scale(1.043);
+ box-shadow:0 0 0 .17vw #ffffffea,0 .35vw 1.2vw .09vw #0007
+}
+.shLabel,.findLabel{
+ position:absolute;z-index:1;left:.48vw;bottom:.49vw;width:15.54vw;padding:.56vw .57vw;
+ line-height:1.39;border-radius:.98vw;text-shadow:0 1px .35vw #02071987
+}
+.findLabel>*{position:static;width:auto}
+.shService,.findProviders{color:var(--aura)}
+.shPoster.lit .shLabel,.findCard.chosen .findLabel{
+ background:#16161a70;box-shadow:var(--shine);
+ -webkit-backdrop-filter:var(--frosted);backdrop-filter:var(--frosted)
+}
+.shPoster.lit:after,.findCard.chosen .findArt:after{
+ background:linear-gradient(163deg,#ffffff21,transparent 21%,transparent 55%,#0004);
+ box-shadow:none
+}
+.shMark{z-index:1}
+.still *,.still *:before,.still *:after{animation:none!important;transition:none!important}

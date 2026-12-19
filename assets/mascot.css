@@ -1,0 +1,73 @@
+#slimeNook{width:4.15vw;height:4.15vw;flex:none}
+#slimeBuddy{position:relative;width:100%;height:100%;pointer-events:none}
+#slimeBuddy svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.slimeBody{transform-origin:50% 87%}
+.slimeFace{transform-origin:50px 52px}
+.slimeWink,.slimeJoy,.slimeDream,.slimeBits>*{display:none}
+
+/* At night he dozes until a key wakes him. No idle animation or clock. */
+[data-light=night] #slimeBuddy:not([data-act]) .slimeEyes{display:none}
+[data-light=night] #slimeBuddy:not([data-act]) .slimeDream{display:inline}
+[data-light=night] #slimeBuddy:not([data-act]) .slimeBody{transform:rotate(-6deg) scale(1.04,.91)}
+#slimeBuddy[data-act=move] .slimeFace{animation:slimeLook .42s ease-in-out}
+#slimeBuddy[data-act=move] .slimeBody{animation:slimeNod .37s ease-out}
+#slimeBuddy[data-act=click] .slimeBody{animation:slimeNod .4s ease-out}
+#slimeBuddy:is([data-act=click],[data-act=seen]) .slimeRight{display:none}
+#slimeBuddy:is([data-act=click],[data-act=seen]) .slimeWink{display:inline}
+#slimeBuddy:is([data-act=five],[data-act=saved]) :is(.slimeEyes,.slimeSmile){display:none}
+#slimeBuddy:is([data-act=five],[data-act=saved]) .slimeJoy{display:inline}
+#slimeBuddy[data-act=seen] .slimeBody{animation:slimeNod .51s .12s ease-in-out}
+#slimeBuddy[data-act=saved] .slimeBody{animation:slimeJump .82s ease-in-out}
+#slimeBuddy[data-act=five] .slimeBody{animation:slimeDance 1.26s ease-in-out}
+#slimeBuddy[data-act=seen] .slimeCheck,
+#slimeBuddy[data-act=saved] .slimeLove,
+#slimeBuddy[data-act=five] .slimeStars{
+  display:inline;transform-origin:50px 48px;animation:slimePop .68s .11s ease-out both
+}
+#slimeBuddy[data-act=five] .slimeStars{animation-duration:1.04s;animation-delay:.19s}
+body>#slimeBuddy{
+  position:fixed;right:5.7vw;top:3.8vw;width:4.7vw;height:4.7vw;z-index:75;
+  animation:slimeArrive .92s ease-in-out both
+}
+body>#slimeBuddy[data-act=five]{animation-duration:1.58s}
+body>#slimeBuddy[data-act=saved]{animation-duration:1.12s}
+body>#slimeBuddy:before{
+  content:"";position:absolute;inset:-28%;border-radius:50%;
+  background:radial-gradient(closest-side,#040d20a0,transparent)
+}
+.orbiting body>#slimeBuddy,.still>#slimeBuddy{display:none}
+@media (prefers-reduced-motion:reduce){
+  #slimeBuddy *{animation:none!important}
+  body>#slimeBuddy{display:none}
+}
+@keyframes slimeLook{25%,65%{transform:var(--look)}}
+@keyframes slimeNod{
+  30%{transform:scale(1.11,.84) rotate(-5deg)}
+  63%{transform:scale(.97,1.05) rotate(4deg)}
+}
+@keyframes slimeJump{
+  12%{transform:scale(1.15,.7)}
+  26%{transform:translateY(-21%) scale(.91,1.17) rotate(-7deg)}
+  44%{transform:translateY(-25%) rotate(9deg)}
+  62%{transform:scale(1.14,.78) rotate(3deg)}
+  79%{transform:scale(.97,1.04)}
+}
+@keyframes slimeDance{
+  10%{transform:scale(1.18,.68) rotate(3deg)}
+  24%{transform:translate(-9%,-28%) scale(.93,1.11) rotate(-16deg)}
+  37%{transform:translateX(-11%) scale(1.08,.82) rotate(-6deg)}
+  54%{transform:translate(8%,-25%) scale(.95,1.14) rotate(15deg)}
+  69%{transform:translateX(6%) scale(1.13,.77) rotate(3deg)}
+  80%{transform:translateY(-6%) scale(.98,1.07) rotate(-8deg)}
+  91%{transform:rotate(5deg)}
+}
+@keyframes slimePop{
+  from{opacity:0;transform:translateY(4%) scale(.44)}
+  35%{opacity:1;transform:translateY(-14%) scale(1.05)}
+  72%{opacity:1;transform:translateY(-17%)}
+  to{opacity:0;transform:translateY(-30%) scale(.86)}
+}
+@keyframes slimeArrive{
+  0%,100%{opacity:0;transform:translateY(.4vw) scale(.8)}
+  15%,78%{opacity:1;transform:none}
+}

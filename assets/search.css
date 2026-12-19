@@ -1,0 +1,117 @@
+/* Let the same sky shine through the search, keeping the home controls behind it hidden. */
+.searching>header,.searching>nav,.searching>main,.searching>section,.searching>footer{visibility:hidden}
+#finder{
+ position:absolute;z-index:5;left:0;top:0;width:100vw;height:100vh;
+ color:#f8fbff;text-align:center;overflow:hidden;
+ background:linear-gradient(180deg,#040b1555,#0409151f 23%,#04091469 56%,#03060df0);
+}
+#finder[hidden],#finder [hidden]{display:none}
+#finder.browsing{background:linear-gradient(#050913e8,#060b1899 28%,#03060de8 80%)}
+#finder .findPanel .ice{flex:none;width:1.88vw;height:1.88vw;margin:0}
+.findPanel{
+ position:absolute;left:17.6vw;top:2.75vw;width:64.8vw;
+ transform:translateY(12.4vw);
+ transition:opacity .15s,transform .28s cubic-bezier(.22,.8,.2,1)
+}
+.typing .findPanel{transform:none}
+.browsing .findPanel{opacity:0;transform:translateY(-8vw);pointer-events:none}
+#finder .findField{
+ display:flex;align-items:center;width:100%;height:5.1vw;padding:0 1.94vw;
+ border-radius:4vw;text-align:left;font-size:2.25vw;letter-spacing:-.04em;
+}
+#finder .findField .ice{height:2.48vw;width:2.48vw;color:#a1ffdc;margin-right:1.06vw}
+.findField [role=searchbox]{white-space:pre;overflow:hidden;line-height:1.3}
+.findField [role=searchbox]:empty:after{content:"Filme und Serien suchen";color:#e4ecf7d9;font-weight:400}
+.findField [role=searchbox]:not(:empty):after{content:"";border-right:.16vw solid #90ffdc;margin-left:.23vw}
+.findKeys{width:100%;margin:1vw auto 0;border-radius:2.15vw;padding:.77vw .87vw}
+.findField,.findKeys{position:relative}
+.findLine,.findKey,.findCards,.findOption{display:flex}
+.findLine{justify-content:center}
+.findKey,.findCard,.findOption{cursor:pointer;transition:transform 115ms cubic-bezier(.18,.75,.32,1)}
+.findKey{
+ flex:none;align-items:center;justify-content:center;
+ width:4.7vw;height:3.58vw;margin:.26vw;
+ color:#f9fcff;letter-spacing:-.018em;font-size:1.73vw;font-weight:500;
+ border-radius:1.08vw;
+ background:#ffffff19;
+ box-shadow:inset 0 1px 0 #ffffff18,0 .17vw .46vw #0002;
+ text-shadow:0 1px .2vw #050d2033
+}
+.findLine:nth-child(3) .findKey:first-child,.findKey.erase{width:7.31vw}
+.findKey.shift,.findKey.erase,.findKey.layout{background:#00000030}
+.findKeys.lower .shift .ice{opacity:.68}
+.findKey.layout{width:12.53vw;font-size:1.58vw}
+.findKey.space{width:33.41vw}
+#finder .space .ice{width:2.65vw;height:2.65vw}
+.findKey.results{width:15.14vw;background:#ffffff20;font-size:1.52vw;font-weight:600}
+#finder .results .ice{width:1.51vw;height:1.51vw;margin-left:.6vw}
+.findKey.chosen,.findOption.chosen{
+ z-index:1;background:var(--milk-focus);box-shadow:var(--shine-focus);
+ color:#071827;text-shadow:none;transform:translateY(-.07vw) scale(1.09)
+}
+.findLine:last-child .chosen,.findOption.chosen{transform:scale(1.025)}
+.findMessage{font-size:1.37vw;margin:1.65vw auto 0;color:#d9e8f4}
+.findFoot{
+ position:absolute;z-index:2;bottom:0;left:0;width:100vw;height:9vw;
+ background:linear-gradient(transparent,#03060d99 50%,#03060d 94%);pointer-events:none
+}
+#finder .findBack{
+ position:absolute;left:5.5vw;right:auto;top:auto;bottom:2.1vw;
+ padding:0;width:3.92vw;height:2.95vw;justify-content:center;pointer-events:auto;
+ border-radius:2vw;box-shadow:inset 0 1px 0 #fff2
+}
+#finder .findBack .ice{width:1.62vw;height:1.62vw;margin:0}
+.findBack:active{transform:scale(.94)}
+
+/* Five columns. Each row moves 26.6vw including the space below its posters. */
+.cinema{position:absolute;top:0;left:0;width:100vw;height:47vw;transform:translate3d(0,27vw,0);transition:transform .22s cubic-bezier(.2,.8,.2,1);overflow:hidden;pointer-events:none}
+.browsing .cinema{transform:translate3d(0,10vw,0)}
+.findCards{width:90vw;flex-wrap:wrap;margin:1.4vw auto 0;transition:transform .2s cubic-bezier(.22,.78,.26,1)}
+.findCard{position:relative;width:16.5vw;height:24.75vw;margin:0 .75vw 1.85vw;border-radius:1.35vw;overflow:hidden;background:#101926;text-align:left;pointer-events:auto}
+.findSkeletons{display:none;margin:1.4vw auto 0;width:90vw;pointer-events:none}
+.finding .findSkeletons{display:flex}
+.findSkeletons i,.findArt{
+ position:relative;background:linear-gradient(148deg,#2d313a,#151820);overflow:hidden
+}
+.findSkeletons i{width:16.5vw;height:24.75vw;margin:0 .75vw;border-radius:1.35vw}
+.findSkeletons i:before,.findSkeletons i:after{
+ content:'';position:absolute;left:1.1vw;border-radius:.65vw;background:#ffffff20
+}
+.findSkeletons i:before{bottom:5vw;width:66%;height:1.12vw}
+.findSkeletons i:after{bottom:3.1vw;width:44%;height:.86vw;opacity:.65}
+.findArt{width:100%;height:100%}
+.findArt:not(.posterMissing):before{
+ content:'';position:absolute;inset:0;background:linear-gradient(123deg,transparent 11%,#fff1 47%,transparent 78%)
+}
+.findArt img{position:absolute;top:0;left:0;width:100%;height:100%;object-fit:cover;opacity:0}
+.findArt img.posterReady{opacity:1;transition:opacity .13s ease-out}
+.findArt.posterMissing:before{
+ content:'';position:absolute;left:36%;top:32%;width:28%;height:13%;
+ border:1px solid #fff3;border-radius:.48vw;box-shadow:0 0 2vw #ffffff0c;
+ background:radial-gradient(circle at 29% 33%,#fff5 8%,transparent 10%),linear-gradient(147deg,transparent 58%,#fff2 59%)
+}
+@media (prefers-reduced-motion:no-preference){
+ .finding .findSkeletons{animation:findPulse 1.45s ease-in-out infinite alternate}
+}
+@keyframes findPulse{from{opacity:.54}to{opacity:.94}}
+.findArt:after{content:'';position:absolute;top:0;left:0;right:0;bottom:0;background:linear-gradient(transparent 42%,#02050ab3 65%,#02050afc 98%);border-radius:1.35vw;box-shadow:inset 0 0 0 1px #effaff26}
+.findCard.chosen{box-shadow:0 0 0 .28vw #c2ffeb,0 .2vw 1.4vw #73e8cd45;transform:scale(1.045)}
+.findName,.findInfo,.findProviders,.findTitle,.movieHeading,.movieSubtitle{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.findName,.findInfo,.findProviders{position:absolute;left:1vw;width:14.5vw;bottom:5.4vw;font-size:1.46vw;font-weight:600}
+.findInfo,.findProviders{font-size:1.16vw;font-weight:400}
+.findInfo{color:#dfeafa;bottom:3.72vw}
+.findProviders{color:#95ffdf;bottom:2.22vw}
+.movieDetails{display:none;position:absolute;top:2.6vw;left:5.75vw;width:88.5vw;text-align:left}
+.browsing .movieDetails{display:block}
+.movieHeading{font-size:3.25vw;font-weight:600;letter-spacing:-.04em}
+.movieSubtitle{color:#c3d9e3;font-size:1.36vw;margin-top:.56vw}
+.findCurtain{position:absolute;z-index:4;top:0;left:0;width:100%;height:100%;background:#030918aa;display:flex;align-items:center;justify-content:center}
+#finder .findSheet{width:49vw;border-radius:2.2vw;background-color:#081222e8;padding:2.25vw 3vw}
+.findTitle{font-size:2.1vw;font-weight:600}
+.findOption{justify-content:space-between;align-items:center;height:3.75vw;padding:0 1.1vw;border-radius:1.05vw;margin:.46vw 0}
+.findOption:not(.chosen){background:#ffffff0f}
+.findOption span:first-child{max-width:62%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.findOption span:last-child{font-size:1.16vw}
+.findSheet p{margin:1vw 0 1.75vw}
+body:not(.still) .findSheet,body:not(.still) .findKeys,body:not(.still) .findField,body:not(.still) .movieDetails{animation:findRise .21s ease-out}
+@keyframes findRise{from{transform:translateY(.7vw);opacity:.2}to{transform:none;opacity:1}}

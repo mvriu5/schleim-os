@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file: 'wasm-unsafe-eval'; style-src 'self' file: 'unsafe-inline'; img-src 'self' file: data: https://images.justwatch.com https://appicons.invalid; media-src 'self' file:">
+<title>SchleimOS</title><link rel="stylesheet" href="ice.css"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="search.css">
+<link rel="stylesheet" href="spotlight.css"><link rel="stylesheet" href="library-view.css"><link rel="stylesheet" href="details.css">
+<link rel="stylesheet" href="ambient.css"><link rel="stylesheet" href="pairing.css"><link rel="stylesheet" href="navigation.css">
+<link rel="stylesheet" href="cinema.css"><link rel="stylesheet" href="mascot.css"><link rel="stylesheet" href="safety.css">
+<link rel="stylesheet" href="controls.css"><link rel="stylesheet" href="settings.css"><link rel="stylesheet" href="system-panels.css"><link rel="stylesheet" href="lens.css"></head>
+<body>
+<img id="sky" alt="" style="position:absolute;top:0;left:0;width:100%;height:100%">
+<header aria-label="SchleimOS"><img src="mark.svg" alt=""></header>
+<nav>
+<button id="find"><i aria-hidden="true"></i>Suche</button>
+<button id="saved"><i aria-hidden="true"></i>Merkliste</button>
+<button id="apps"><i aria-hidden="true"></i>Apps</button>
+<button id="cast" aria-label="Bildschirm spiegeln"><i aria-hidden="true"></i>Cast</button>
+<button id="backHome"><i aria-hidden="true"></i>Startseite</button>
+<button id="browser"><i aria-hidden="true"></i>Browser</button>
+<button id="store"><i aria-hidden="true"></i>Appstore</button>
+<button id="gear"><i aria-hidden="true"></i>Einstellungen</button>
+</nav><main><div id="clock"></div><div id="date"></div></main>
+<section><div class="bar">Meine Apps <small id="count"></small></div><div id="window"><div id="grid"></div></div></section>
+<footer><span><b>OK</b> Öffnen</span><span><i class="ice ic-menu" aria-hidden="true"></i> Anpassen</span><span id="status"></span></footer>
+<aside><h1>Einstellungen</h1><p>OK  ·  Ein / Aus　　← →  ·  App verschieben</p><div id="options"></div><p>Zurück  ·  Änderungen werden automatisch gespeichert</p></aside>
+<div id="intro"><div class="dance">
+<i>✦</i><i>✦</i><i>✦</i>
+<svg viewBox="0 0 100 100">
+ <path fill="#79ffcf" d="M6 65Q14 15 50 15T94 65Q99 93 76 86Q65 78 55 86Q50 91 45 86Q35 78 24 86Q1 93 6 65"/>
+ <g stroke="#082435" fill="none" stroke-linecap="round">
+ <path stroke-width="9" d="M36 47v10"/><path id="wink" stroke-width="9" d="M64 47v10"/>
+ <path stroke-width="3" d="M44 62q6 8 12 0"/></g>
+ <path stroke="#fff" stroke-width="5" stroke-linecap="round" d="M24 39Q27 33 33 30"/>
+</svg></div><strong>SchleimOS</strong></div>
+<script src="ice.js"></script><script src="scenes.js"></script><script src="ambient.js"></script>
+<script src="lens.js"></script><script src="cinema.js"></script><script src="mascot.js"></script>
+<script src="ranking-wasm.js"></script><script src="ranking.js"></script>
+<script src="library.js"></script><script src="search.js"></script>
+<script src="library-view.js"></script><script src="details.js"></script><script src="spotlight.js"></script>
+<script src="qrcode.js"></script><script src="pairing.js"></script>
+<script src="safety.js"></script><script src="controls.js"></script><script src="settings.js"></script>
+<script src="setting-items.js"></script><script src="system-panels.js"></script>
+<script src="home.js"></script></body></html>
