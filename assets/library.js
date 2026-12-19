@@ -198,8 +198,32 @@
   frame.setAttribute('aria-hidden','true')
   root.prepend(frame)
   let timer,pending,desired,displayed,blend,queued
+  let serial=0,nativeShot
+  const scene=root.id==='shelf'&&native?.scene
+  function resetScene(){
+   if(!scene)return
+   nativeShot=null
+   document.body.classList.remove('nativeScene')
+   native.scene(0,'',false)
+  }
+  select.sceneReady=(id,ok)=>{
+   if(!nativeShot||nativeShot.id!==id||nativeShot!==desired)return
+   const shot=nativeShot
+   nativeShot=null
+   if(!ok){load(shot,shot.backup);return}
+   Cinema.select(null,frame)
+   frame.textContent=''
+   document.body.classList.add('nativeScene')
+   displayed=shot
+   shot.native=true
+   Cinema.select(shot.item,frame)
+  }
   function freeze(){
    Cinema.hold(frame)
+   if(nativeShot){
+    nativeShot=null
+    native.scene(displayed?.native?++serial:0,'',false)
+   }
    desired=queued=null
    clearTimeout(timer)
    if(pending){
@@ -214,6 +238,7 @@
    Cinema.select(null,frame)
    frame.textContent=''
    displayed=null
+   resetScene()
   }
   function present(shot){
    if(shot!==desired)return
@@ -228,7 +253,8 @@
     if(displayed!==shot)return
     blend=null
     Cinema.select(null,frame)
-    if(previous)previous.layer.remove()
+    previous?.layer?.remove()
+    if(previous?.native)resetScene()
     if(queued){
      const next=queued
      queued=null
@@ -273,13 +299,20 @@
     freeze()
     if(displayed?.url!==url){
      const shot=desired={url,item}
-     timer=setTimeout(()=>load(shot,url,art&&poster),delay)
+     timer=setTimeout(()=>{
+      if(scene&&art&&GridFocus.owns?.(2)&&!blend){
+       shot.id=++serial
+       shot.backup=poster
+       nativeShot=shot
+       native.scene(shot.id,art,!reduced.matches&&!document.body.classList.contains('still'))
+      }else load(shot,url,art&&poster)
+     },delay)
      return
     }
     desired=displayed
    }
    desired.item=item
-   if(!blend&&displayed===desired&&displayed.img)Cinema.select(item,frame)
+   if(!blend&&displayed===desired&&(displayed.img||displayed.native))Cinema.select(item,frame)
   }
   select.freeze=freeze
   return select

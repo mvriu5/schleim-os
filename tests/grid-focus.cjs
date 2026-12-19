@@ -15,13 +15,17 @@ const path=require('node:path')
    Object.defineProperty(window,'innerWidth',{value:1920})
    window.framesSent=[]
    window.rows=[]
-   const data=Array.from({length:53},(_,i)=>({id:'i'+i,name:'App '+i,title:'Film '+i,offers:[]}))
+   const data=Array.from({length:53},(_,i)=>({id:'i'+i,name:'App '+i,title:'Film '+i,offers:[],
+    backdrop:'https://images.justwatch.com/backdrop/'+i+'/s1440/a.webp'}))
+   window.scenes=[]
    window.Stick={
     read:()=>'{"motion":false,"sound":false,"clicks":false}',save(){},
     apps:()=>JSON.stringify(data),readLibrary:()=>'{}',
     browse:(tab,providers,id)=>setTimeout(()=>Library.result(id,JSON.stringify(data)),1),
     gridFocus:(...args)=>framesSent.push(args),
+    gridWindow:(id,start,top,data,warm)=>windows.push({id,start,top,data:data.split('\n').map(s=>s&&JSON.parse(s)),warm}),
     nativePosters:()=>true,
+    scene:(id,url)=>{if(url)scenes.push(id)},
     posterRow:(id,first,json)=>rows.push({id,first,data:JSON.parse(json)})
    }
   })
@@ -40,6 +44,7 @@ const path=require('node:path')
   }
   await press(19,22,22,23)
   await check(1,0)
+  assert.equal(await page.locator('section[aria-label="Apps"] > :not(#window), #status').count(),0)
   await page.evaluate(()=>key(20,true,1,0,5,53))
   await check(1,5)
   await press(22)
@@ -86,6 +91,63 @@ const path=require('node:path')
   await check(2,50)
   await press(4)
   assert.equal(await grid(),0)
+  await page.evaluate(()=>{
+   window.windows=[]
+   Stick.nativePosterGrid=()=>true
+   GridFocus.renderer(true)
+  })
+  await press(20)
+  const latest=()=>page.evaluate(()=>windows.at(-1))
+  const first=await latest()
+  assert.equal(first.data.length,8)
+  assert.equal(first.top,50)
+  await page.evaluate(()=>GridFocus.ready(windows[0].id))
+  const owns=()=>page.evaluate(()=>document.documentElement.hasAttribute('data-poster-grid'))
+  assert.equal(await owns(),true)
+  await page.waitForFunction(()=>scenes.length>0)
+  await page.evaluate(()=>Shelf.sceneReady(scenes.at(-1),true))
+  assert.equal(await page.locator('body.nativeScene').count(),1)
+  await press(19)
+  await page.waitForFunction(()=>windows.at(-1)?.top===45)
+  const adjacent=await latest()
+  assert.equal(adjacent.data[0][1],'Film 30')
+  assert.equal(adjacent.data.slice(15).every(value=>value===''),true)
+  await press(19,19,19)
+  await page.waitForFunction(()=>windows.at(-1)?.top===30)
+  const moved=await latest()
+  assert.equal(moved.id,first.id)
+  assert.equal(moved.start,15)
+  assert.equal(moved.data.length,30)
+  assert.equal(moved.data[0][1],'Film 15')
+  assert.equal(moved.data[15],'')
+  assert.match(await page.locator('.shHelp').innerText(),/Details.*Öffnen.*Merkliste/)
+  assert.equal(await owns(),true)
+  await page.evaluate(()=>{
+   key(20,true,2,30,35,53)
+   key(22,true,2,35,36,53)
+   key(21,true,2,36,35,53)
+   key(19,true,2,35,30,53)
+   key(23,true)
+  })
+  assert.equal(await page.evaluate(()=>Details.current().id),'i30')
+  assert.equal(await owns(),false)
+  await page.evaluate(()=>GridFocus.ready(windows[0].id))
+  assert.equal(await owns(),false)
+  await press(4,4,4,4,4,19,22,22,23)
+  await page.evaluate(()=>Shelf.sceneReady(scenes.at(-1),true))
+  assert.equal(await page.locator('body.nativeScene').count(),0)
+  assert.equal(await grid(),1)
+  const appsWindow=await latest()
+  assert.equal(appsWindow.data[0][1],'App 0')
+  await page.evaluate(()=>GridFocus.ready(windows.at(-1).id))
+  assert.equal(await page.locator('html').getAttribute('data-poster-grid'),'1')
+  await press(82)
+  await page.waitForFunction(()=>framesSent.at(-1)[0]===5)
+  assert.equal(await owns(),false)
+  await page.evaluate(()=>GridFocus.ready(windows.at(-1).id))
+  assert.equal(await owns(),false)
+  await press(4)
+  assert.equal(await grid(),1)
   assert.deepEqual(errors,[])
   console.log('OK  Android grid geometry, concurrent phone input, immediate OK, overlays and tabs')
  }finally{await browser.close()}

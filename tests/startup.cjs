@@ -17,6 +17,7 @@ const path=require('node:path')
     read:()=>'{"motion":false,"sound":false,"clicks":false}',save(){},
     apps:()=>JSON.stringify([{id:'a',name:'Alpha'},{id:'b',name:'Beta'}]),
     readLibrary:()=>'{}',inputReady:()=>events.push('ready'),
+    homeSnapshot:scope=>scope==='[]'&&sessionStorage.saved||'[]',
     takeNavigation:()=>sessionStorage.nav||null,
     rememberNavigation:value=>sessionStorage.nav=value,
     browse:(tab,providers,id)=>{events.push(tab);window.requestId=id},
@@ -45,6 +46,15 @@ const path=require('node:path')
   await press(82,22,22,22,23)
   await page.locator('body.open aside').waitFor()
   assert.equal(await page.evaluate(()=>!!window.qrcode),false)
+  await page.evaluate(()=>{
+   sessionStorage.removeItem('nav')
+   sessionStorage.saved=JSON.stringify([{id:'last',title:'Gespeichert',offers:[]}])
+  })
+  await page.reload()
+  await page.waitForFunction(()=>events.includes('popular'))
+  assert.equal(await page.locator('.sp-title').textContent(),'Gespeichert')
+  await page.evaluate(()=>Library.result(requestId,'{}'))
+  assert.equal(await page.locator('.sp-title').textContent(),'Gespeichert')
   assert.deepEqual(errors,[])
   console.log('OK  Offline apps, input order, task restoration, reordered shelf, lazy settings')
  }finally{await browser.close()}

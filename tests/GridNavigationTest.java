@@ -6,6 +6,11 @@ public final class GridNavigationTest {
     }
 
     public static void main(String[] args){
+        for(int column=0;column<5;column++){
+            equal(-1,GridNavigation.relativeRow(5+column,10));
+            equal(0,GridNavigation.relativeRow(10+column,10));
+            equal(1,GridNavigation.relativeRow(15+column,10));
+        }
         for(int size=1;size<=503;size++){
             for(int i=0;i<size;i++){
                 int row=i/5, last=(size-1)/5;
@@ -16,6 +21,20 @@ public final class GridNavigationTest {
                 equal(-1,GridNavigation.next(i,size,23));
             }
         }
+        equal(5,GridNavigation.first(GridNavigation.APPS,13,31));
+        equal(10,GridNavigation.first(GridNavigation.SEARCH,13,31));
+        equal(3,GridNavigation.first(GridNavigation.RELATED,7,8));
+        equal(-1,GridNavigation.next(GridNavigation.RELATED,7,8,19));
+        equal(1,GridNavigation.next(GridNavigation.RELATED,1,8,20));
+        for(boolean reverse:new boolean[]{true,false}){
+            int[] order=GridNavigation.order(5,30,15,18,10,reverse);
+            equal(18,order[0]);
+            equal(reverse?14:25,order[10]);
+            for(int i=0;i<10;i++)if(order[i]<15||order[i]>=25)throw new AssertionError();
+            java.util.Arrays.sort(order);
+            for(int i=0;i<30;i++)equal(i+5,order[i]);
+        }
+        equal(31,GridNavigation.order(25,7,30,31,10,false)[0]);
         equal(90,GridNavigation.interval(699));
         equal(65,GridNavigation.interval(700));
         equal(65,GridNavigation.interval(1399));

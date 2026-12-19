@@ -73,7 +73,9 @@ final class FrameMonitor {
         }
         @Override public void onFrameMetricsAvailable(Window ignored,FrameMetrics data,int dropped){
             if(data.getMetric(FrameMetrics.FIRST_DRAW_FRAME)!=0)return;
-            policy.frame(data.getMetric(FrameMetrics.TOTAL_DURATION),SystemClock.uptimeMillis());
+            long now=SystemClock.uptimeMillis();
+            policy.dropped(dropped,now);
+            policy.frame(data.getMetric(FrameMetrics.TOTAL_DURATION),now);
             publish();
         }
         void thermal(int status){

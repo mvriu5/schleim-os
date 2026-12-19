@@ -46,8 +46,10 @@ class PackUi {
         var html=Files.readString(src.resolve("index.html"));
         var bundled=new java.util.HashSet<Path>();
         html=bundle(src,dest,html,"<link rel=\"stylesheet\" href=\"([^\"]+[.]css)\">","startup.css",bundled);
-        // home.js declares config. Keep its lexical scope separate while scenes.js runs.
-        html=bundle(src,dest,html,"<script src=\"((?!home[.]js)[^\"]+[.]js)\"></script>","startup.js",bundled);
+        html=html.replace("<link rel=\"stylesheet\" href=\"startup.css\">",
+            "<style>"+Files.readString(dest.resolve("startup.css"))+"</style>");
+        Files.delete(dest.resolve("startup.css"));
+        html=bundle(src,dest,html,"<script src=\"([^\"]+[.]js)\"></script>","startup.js",bundled);
         Files.writeString(dest.resolve("index.html"),html);
         sprite(src, dest, "navigation-ice.png", 256, 128);
         sprite(src, dest, "settings-ice.png", 810, 486);

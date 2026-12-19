@@ -57,20 +57,23 @@
   lastArt=warmRelated=null
  }
  document.addEventListener('visibilitychange',()=>{if(document.hidden)trim()})
+ let focusedControl
  function focus(y,x){
-  const old=view.querySelector('.td-current')
+  const old=focusedControl
   level=y
   which[y]=limit(x,0,rows[y].length-1)
   const active=rows[y][which[y]]
   if(old===active)return
   if(old)old.classList.remove('td-current')
   active.classList.add('td-current')
+  focusedControl=active
   if(y===2){
    const start=limit(which[y]-2,0,Math.max(0,offers.length-4))
    track.style.transform='translate3d(-'+start*22.45+'vw,0,0)'
    separators(start)
   }
   if(y===3&&nearby)paintRelated()
+  GridFocus.sync()
   window.Lens?.move(active)
  }
  function separators(start){
@@ -194,6 +197,7 @@
   if(related.start===start)return
   related.start=start
   related.strip.style.transform='translate3d(-'+start*18.1+'vw,0,0)'
+  if(GridFocus.owns?.(4))return
   // Keep only the visible posters plus one on either side. Wait for the
   // remote to settle before warming neighbours; skip that work in Lite.
   const state=related
@@ -233,7 +237,8 @@
  async function openRelated(){
   if(related)return
   window.Cinema?.stop()
-  const old=view.querySelector('.td-current')
+  const old=focusedControl
+  focusedControl=null
   if(old)old.classList.remove('td-current')
   level=3
   if(warmRelated&&warmRelated.items===nearby){
@@ -325,6 +330,7 @@
   rows=[[],[],[],[],[]]
   which=previous?.which||[0,0,0,0,0]
   api.active=true
+  GridFocus.sync()
   view.hidden=false
   view.setAttribute('aria-label',item.title)
   const art=node(view,'art')
@@ -401,12 +407,13 @@
   clear()
   warmRelated=null
   lib().onDetailsClosed()
+  GridFocus.sync()
  }
  function current(){
   if(!api.active||overlay)return null
   return related?nearby?.[which[3]]||null:item
  }
- function key(k){
+ function key(k,target=null){
   if(!api.active)return
   if(k===4){back();return}
   if(k===23||k===66){rows[level][which[level]]?.click();return}
@@ -418,7 +425,7 @@
   }
   if(related){
    if(k===19)leaveRelated()
-   else if(nearby&&(k===21||k===22))focus(3,which[3]+(k===21?-1:1))
+   else if(nearby&&(k===21||k===22))focus(3,target??(which[3]+(k===21?-1:1)))
    return
   }
   if(k===21||k===22)focus(level,which[level]+(k===21?-1:1))
@@ -428,5 +435,9 @@
    else focus(level+1,which[level+1])
   }
  }
- const api=window.Details={open,close,key,current,refresh,trim,resumeCinema:playPreview,active:false}
+ function grid(){
+  if(level!==3||!related||overlay||!nearby?.[which[3]])return null
+  return {kind:4,index:which[3],items:nearby,size:nearby.length,data:i=>GridFocus.describe(nearby[i])}
+ }
+ const api=window.Details={open,close,key,current,refresh,trim,grid,resumeCinema:playPreview,active:false}
 })()

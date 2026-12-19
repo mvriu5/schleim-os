@@ -2,6 +2,11 @@
   const root = document.createElement('div')
   root.id = 'spotlight'
   document.body.appendChild(root)
+  let revision=0,signature=''
+  function imageReady(id,index,ok){
+    if(id!==revision||!cards[index])return
+    cards[index].card.classList.toggle('nativeImage',ok)
+  }
   let current, hero, buttons = [], cards = [], selected = -1
 
   function node(parent, name, text, tag='div') {
@@ -40,8 +45,10 @@
     img.src = url
   }
   function focus(x) {
+    if(selected===x&&(x<0||buttons[x]?.classList.contains('sp-focused')))return
+    buttons[selected]?.classList.remove('sp-focused')
     selected = x
-    buttons.forEach((button,index)=>button.classList.toggle('sp-focused',index===x))
+    buttons[x]?.classList.add('sp-focused')
     if(buttons[x])Lens.move(buttons[x])
   }
   function write(el,value){
@@ -67,6 +74,8 @@
     hero.seen.hidden=!Library.seen(current)
   }
   function clear() {
+    revision++;signature=''
+    document.body.classList.remove('nativeHome')
     current = hero = null
     buttons = []
     cards = []
@@ -108,6 +117,8 @@
   function posters(items){
     const row=hero.row
     const small=innerWidth*devicePixelRatio*.1668<=166
+    const native=GridFocus.owns?.(2)&&window.Stick?.homeImages
+    const urls=[]
     const previous=cards.slice()
     cards=items.slice(0,5).map((value,i)=>{
       const key=value.id||value.poster||value.title
@@ -127,10 +138,20 @@
       if(card.getAttribute('aria-label')!==value.title)card.setAttribute('aria-label',value.title)
       write(fallback,value.title)
       const url=value.poster||''
-      image(card,small?url.replace('/s332/','/s166/'):url,i===0?'high':'auto')
+      if(native)urls.push(url)
+      else image(card,small?url.replace('/s332/','/s166/'):url,i===0?'high':'auto')
       return entry
     })
     previous.forEach(entry=>entry.card.remove())
+    document.body.classList.toggle('nativeHome',!!native)
+    if(native){
+      const data=JSON.stringify(urls)
+      if(signature!==data||previous.length){
+        signature=data
+        cards.forEach(({card})=>card.classList.remove('nativeImage'))
+        Stick.homeImages(++revision,data)
+      }
+    }
   }
   function show(items,index=0) {
     if (!items || !items.length) return problem()
@@ -152,5 +173,5 @@
     update()
     focus(selected)
   }
-  window.Spotlight = {show,focus,problem,update}
+  window.Spotlight = {imageReady,show,focus,problem,update}
 })()

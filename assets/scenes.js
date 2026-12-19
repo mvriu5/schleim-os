@@ -6,7 +6,8 @@
   function read() {
     return JSON.parse((window.Stick ? window.Stick.read() : localStorage.schleim) || '{}')
   }
-  try { last = read().scene } catch (_) {}
+  let initial
+  try { initial=read(); last=initial.scene } catch (_) {}
   window.nextScene = function () {
     const exclude = Number.isInteger(last) && last >= 0 && last < files.length
     let index = Math.floor(Math.random() * (files.length - Number(exclude)))
@@ -14,14 +15,16 @@
     last = index
     sky.src = files[index]
     try {
-      const state = read()
+      const state = initial||read()
       state.scene = index
-      if (typeof config !== 'undefined') config.scene = index
+      if(initial)window.bootConfig=state
+      else config.scene = index
       if (window.Stick) window.Stick.save(JSON.stringify(state))
       else localStorage.schleim = JSON.stringify(state)
     } catch (_) {}
   }
   window.nextScene()
+  initial=null
   // Observe only top-level view changes, not individual tiles or focus moves.
   // No layout reads: the TV can coalesce style work during key repeats.
   const root=document.documentElement, body=document.body

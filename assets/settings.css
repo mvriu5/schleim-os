@@ -4,7 +4,7 @@
 .tvSettingsOpen>nav button.focus{color:inherit;background:transparent;box-shadow:none;transform:none}
 #tvSettings{
   position:absolute;inset:0;z-index:2;overflow:hidden;color:#f5f5f7;
-  background:linear-gradient(#080c1760,#04060f55 45%,#03041179);
+  background:linear-gradient(#080c175c,#04060f30 45%,#03041166);
   font-weight:400;font-size:1.43vw;letter-spacing:-.012em;
 }
 .tsPane{position:absolute;inset:9.84vw 5.55vw auto;transition:transform .125s cubic-bezier(.22,.75,.22,1)}
@@ -23,10 +23,10 @@
 }
 .tsSearch span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tsGrid{display:grid;grid-template-columns:repeat(5,1fr);gap:.92vw;margin-top:2.05vw;contain:layout style}
-/* Blur only the selected tile. All other tiles share the dimmed sky. */
 .tsCard{
   height:12.06vw;text-align:center;border-radius:2.16vw;color:#f8faff;
-  background:var(--milk);box-shadow:inset 0 1px #ffffff38,inset 0 -1px #ffffff18;
+  background:var(--milk);box-shadow:var(--shine);
+  -webkit-backdrop-filter:var(--frosted);backdrop-filter:var(--frosted);
   contain:layout style
 }
 .iceIcon{
@@ -39,14 +39,12 @@
  text-shadow:0 .06vw .4vw #0007}
 .tsCard:nth-child(6) span,.tsCard:nth-child(7) span{font-size:1.35vw}
 .tsCard.lit{
-  z-index:1;transform:scale(1.055);background:#ffffff43;color:white;
-  -webkit-backdrop-filter:var(--frosted);backdrop-filter:var(--frosted);
-  box-shadow:0 0 0 .14vw #ffffffee,0 .55vw 1.65vw #0006
+  z-index:1;transform:scale(1.055);background:#ffffff48;color:white;
+  box-shadow:inset 0 .2vw .9vw #ffffff18,0 .55vw 1.65vw #0004
 }
 .fastNav .tsCard .iceIcon,.fastNav .tsCard{transition:none}
 .fastNav:not(.highContrast) .tsCard.lit{
-  -webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);
-  box-shadow:0 0 0 .14vw #ffffffee
+  box-shadow:inset 0 .2vw .9vw #ffffff18
 }
 .tsLower .tsPane{transform:translateY(-1.65vw)}
 .tsLower .tsSearch{visibility:hidden}

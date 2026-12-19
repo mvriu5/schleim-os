@@ -17,6 +17,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.io.ByteArrayInputStream;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.View;
 import android.webkit.*;
 import android.widget.Toast;
 import java.io.ByteArrayOutputStream;
@@ -37,12 +38,31 @@ public class Home extends Activity {
         frames.start();
     }
     private PosterRow posters;
+    private ArtworkLayer artwork;
+    private volatile String initialHome,initialScope;
+    private volatile long initialVersion;
+    private void primeHome(){
+        long stamp=media.catalogVersion();
+        browsePool.execute(()->{
+            try{
+                JSONArray services=new JSONObject(getPreferences(0).getString("library","{}")).optJSONArray("services");
+                if(services==null)services=new JSONArray();
+                String[] ids=new String[services.length()];
+                for(int i=0;i<ids.length;i++)ids[i]=services.getString(i);
+                initialScope=services.toString();
+                initialVersion=stamp;
+                initialHome=media.getCatalog("home",ids,72*3600000L);
+            }catch(Exception ignored){}
+        });
+    }
     private static final String DEFAULT_RENDERER="view";
     private volatile boolean nativePosters;
+    private volatile boolean nativeGrid;
     private void renderer(Intent intent){
         String mode=intent.getStringExtra("posterRenderer");
         posters.mode(mode==null?DEFAULT_RENDERER:mode);
         nativePosters=posters.enabled();
+        nativeGrid=posters.gridEnabled();
         if(ready)screen.evaluateJavascript("GridFocus.renderer("+nativePosters+")",null);
     }
     // Publish complete scans atomically. App launches and offer lookup never wait on PackageManager.
@@ -54,7 +74,13 @@ public class Home extends Activity {
         if(ready||isDestroyed())return;
         ready=true;
         logReady("cold",startedAt);
-        startFrames();
+        screen.postDelayed(()->{
+            if(isDestroyed())return;
+            if(sounds==null)prepareSounds();
+        },350);
+        screen.postDelayed(()->{if(!isDestroyed())media.warmImages();},2500);
+        // The cold WebView layout is a one-off cost, not sustained scroll load.
+        screen.postDelayed(this::startFrames,1200);
         if((dirty||appsUpdated)&&resumed)screen.post(refreshPackages);
         if(hdmiLost||!resumed)screen.evaluateJavascript("Ambient.pause();Cinema.stop()",null);
     }
@@ -77,13 +103,13 @@ public class Home extends Activity {
     private final AtomicReference<Catalog.Search> search=new AtomicReference<>();
     private volatile int trailerRequest;
     private volatile int previewRequest, searches, trailers;
-    private volatile boolean lite, autoVideo, clickSounds;
+    private volatile boolean lite, autoVideo, clickSounds, highContrast;
     private MediaCache media;
     private BackupManager backups;
     private Controls controls;
     private TrailerPreview player;
     private volatile Remote remote;
-    private SoundPool sounds;
+    private volatile SoundPool sounds;
     private int tick,confirm;
     private long paused;
     private volatile boolean dirty=true, appsUpdated;
@@ -128,12 +154,20 @@ public class Home extends Activity {
         super.onCreate(state);
         if(state!=null)navigation=state.getString("navigation");
         Bridge bridge=new Bridge();
-        bridge.scheduleScan();
         media=new MediaCache(getCacheDir());
+        bridge.scheduleScan();
+        primeHome();
+        // Package discovery and the catalogue index can run while Chromium starts.
+        WebView.setWebContentsDebuggingEnabled(false);
+        screen=new WebView(this);
         index=new CatalogIndex(getCacheDir());
         readOptions(getPreferences(0).getString("config","{}"));
         player=new TrailerPreview(this);
-        posters=new PosterRow(this,media,id->{
+        artwork=new ArtworkLayer(this,media,script->{
+            if(!isDestroyed())screen.evaluateJavascript(script,null);
+        });
+        posters=new PosterRow(this,media,artwork,bridge::artwork,id->{
+            focus.invalidate();
             if(ready&&resumed&&!isDestroyed())screen.evaluateJavascript("GridFocus.ready("+id+")",null);
         });
         renderer(getIntent());
@@ -155,6 +189,7 @@ public class Home extends Activity {
             if(remote!=null)remote.control("stop");
             invalidatePreview();
             readOptions(getPreferences(0).getString("config","{}"));
+            initialHome=null;
             ready=false;
             if(frames!=null)frames.stop();
             focus.clear();
@@ -163,14 +198,12 @@ public class Home extends Activity {
             screen.reload();
             Toast.makeText(this,"Sicherung wiederhergestellt",Toast.LENGTH_LONG).show();
         }));
-        WebView.setWebContentsDebuggingEnabled(false);
         IntentFilter filter=new IntentFilter(Intent.ACTION_PACKAGE_ADDED);
         filter.addAction(Intent.ACTION_PACKAGE_REMOVED);
         filter.addAction(Intent.ACTION_PACKAGE_CHANGED);
         filter.addDataScheme("package");
         registerReceiver(changes,filter);
-        screen = new WebView(this);
-        screen.setBackgroundColor(0xff070e19);
+        screen.setBackgroundColor(Color.TRANSPARENT);
         WebSettings settings = screen.getSettings();
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
@@ -193,19 +226,23 @@ public class Home extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView w, WebResourceRequest r) { return true; }
         });
         android.widget.FrameLayout surface=new android.widget.FrameLayout(this);
+        surface.addView(artwork);
         surface.addView(screen);
         surface.addView(posters);
         surface.addView(focus);
         setContentView(surface);
         screen.loadUrl("file:///android_asset/index.html");
         getSystemService(AudioManager.class).registerAudioDeviceCallback(display,null);
+    }
+
+    private void prepareSounds(){
         sounds=new SoundPool.Builder().setMaxStreams(2).setAudioAttributes(new AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()).build();
         tick=sounds.load(this,getResources().getIdentifier("tick","raw",getPackageName()),1);
         confirm=sounds.load(this,getResources().getIdentifier("confirm","raw",getPackageName()),1);
     }
 
-    private WebResourceResponse picture(Drawable d, boolean banner) {
+    private byte[] picture(Drawable d, boolean banner) {
         int w=banner?320:112, h=banner?180:112;
         Bitmap b = Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
         d.setBounds(0,0,w,h);
@@ -213,7 +250,7 @@ public class Home extends Activity {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         b.compress(Bitmap.CompressFormat.PNG,100,out);
         b.recycle();
-        return new WebResourceResponse("image/png",null,new ByteArrayInputStream(out.toByteArray()));
+        return out.toByteArray();
     }
 
     private void readOptions(String json){
@@ -221,6 +258,7 @@ public class Home extends Activity {
             JSONObject c=new JSONObject(json);
             lite=c.optBoolean("lite",false)||"eco".equals(c.optString("profile"));
             clickSounds=c.optBoolean("clicks",true);
+            highContrast=c.optBoolean("contrast",false);
             media.setLite(lite);
             autoVideo=!lite&&c.optBoolean("motion",true)&&"trailer".equals(c.optString("cinema"));
         }catch(JSONException bad){autoVideo=false;}
@@ -231,6 +269,52 @@ public class Home extends Activity {
     }
     public class Bridge {
         @JavascriptInterface public boolean nativePosters(){return nativePosters;}
+        @JavascriptInterface public String homeSnapshot(String filters){
+            String data=initialHome;
+            initialHome=null;
+            boolean hit=data!=null&&initialVersion==media.catalogVersion()&&initialScope.equals(filters);
+            if(focus.measure)android.util.Log.i("SchleimStart","snapshot="+hit);
+            return hit?data:"[]";
+        }
+        @JavascriptInterface public void rememberHome(String filters,String json){
+            if(json==null||json.length()>65536||filters==null||filters.length()>512)return;
+            long stamp=media.catalogVersion();
+            indexPool.execute(()->{
+                try{media.putCatalog("home",parseFilters(filters),json,stamp);}catch(JSONException ignored){}
+            });
+        }
+        @JavascriptInterface public void homeImages(int id,String urls){
+            if(urls==null||urls.length()>6144)return;
+            try{
+                JSONArray list=new JSONArray(urls);
+                runOnUiThread(()->{if(!isDestroyed()&&nativeGrid)artwork.home(id,list);});
+            }catch(JSONException ignored){}
+        }
+        @JavascriptInterface public void scene(int id,String url,boolean motion){
+            if(url==null||url.length()>1024)return;
+            runOnUiThread(()->{if(!isDestroyed())artwork.backdrop(id,url,motion);});
+        }
+        @JavascriptInterface public void pressure(boolean high){
+            runOnUiThread(()->{if(!isDestroyed())posters.pressure(high);});
+        }
+        @JavascriptInterface public void anticipate(String url){
+            if(lite||url==null||url.length()>1024||!url.startsWith("https://images.justwatch.com/backdrop/"))return;
+            posters.anticipate(url);
+        }
+        @JavascriptInterface public boolean nativePosterGrid(){return nativeGrid;}
+        @JavascriptInterface public void warmGrid(String data){
+            if(data==null||data.length()>65536)return;
+            runOnUiThread(()->{
+                if(resumed&&!hdmiLost&&!isDestroyed()&&nativeGrid&&!lite&&!focus.active())posters.warm(data);
+            });
+        }
+        @JavascriptInterface public void gridWindow(int id,int start,int first,String data,boolean warm){
+            if(data==null||data.length()>196608||start<0||first<start||first-start>15)return;
+            runOnUiThread(()->{
+                if(resumed&&!hdmiLost&&!isDestroyed()&&nativeGrid&&focus.hasCards())
+                    posters.window(id,start,first,data,lite,warm,focus.measure);
+            });
+        }
         @JavascriptInterface public void posterRow(int id,int first,String data){
             runOnUiThread(()->{
                 if(resumed&&!hdmiLost&&!isDestroyed()&&nativePosters)posters.load(id,first,data,lite);
@@ -239,9 +323,13 @@ public class Home extends Activity {
         @JavascriptInterface public void gridFocus(int grid,int selected,int count,boolean motion,
                 float x,float y,float width,float height,float dx,float dy,float radius){
             runOnUiThread(()->{
-                if(!isDestroyed()&&resumed&&!hdmiLost)
-                    focus.bind(grid,selected,count,motion,x,y,width,height,dx,dy,radius);
-                else focus.clear();
+                if(!isDestroyed()&&resumed&&!hdmiLost){
+                    // Reuse the frosted WebView background while Android draws
+                    // the cursor and cards above it. Release it on grid exit.
+                    screen.setLayerType(nativeGrid&&grid>0&&grid!=GridNavigation.SETTINGS?
+                        View.LAYER_TYPE_HARDWARE:View.LAYER_TYPE_NONE,null);
+                    focus.bind(screen,grid,selected,count,motion,highContrast,x,y,width,height,dx,dy,radius);
+                }else focus.clear();
             });
         }
         @JavascriptInterface public void inputReady(){runOnUiThread(Home.this::inputReady);}
@@ -267,13 +355,22 @@ public class Home extends Activity {
             if(target!=null)try{
                 PackageManager pm=getPackageManager();
                 ActivityInfo a=pm.getActivityInfo(target.getComponent(),0);
-                Drawable d=a.loadBanner(pm);
-                return d!=null?picture(d,true):picture(a.loadIcon(pm),false);
+                String key=target.getComponent().flattenToString()+"|"+a.applicationInfo.sourceDir+"|"+
+                    new java.io.File(a.applicationInfo.sourceDir).lastModified()+"|"+Locale.getDefault();
+                long version=media.imageStamp();
+                byte[] bytes=media.appIcon(key);
+                if(bytes==null){
+                    Drawable d=a.loadBanner(pm);
+                    bytes=d!=null?picture(d,true):picture(a.loadIcon(pm),false);
+                    media.saveAppIcon(key,bytes,version);
+                }
+                return new WebResourceResponse("image/png",null,new ByteArrayInputStream(bytes));
             }catch(Exception ignored){}
             return new WebResourceResponse("text/plain","UTF-8",null);
         }
         @JavascriptInterface public void click(boolean ok) {
-            sounds.play(ok?confirm:tick,0.42f,0.42f,1,0,1.0f);
+            SoundPool pool=sounds;
+            if(pool!=null)pool.play(ok?confirm:tick,0.42f,0.42f,1,0,1.0f);
         }
         @JavascriptInterface public synchronized String remote(String action) {
             if(remote==null && !"pair".equals(action))return "{}";
@@ -507,8 +604,19 @@ public class Home extends Activity {
             dirty=false;
             browsePool.execute(()->{
                 try {
-                    snapshot=scan();
+                    long stamp=media.catalogVersion();
+                    String saved=media.getCatalog("apps",null,72*3600000L);
+                    Map<String,String> labels=new HashMap<>();
+                    if(saved!=null)try{
+                        JSONArray rows=new JSONArray(saved);
+                        for(int i=0;i<rows.length();i++){
+                            JSONObject item=rows.getJSONObject(i);
+                            labels.put(item.getString("id")+":"+item.getString("revision"),item.getString("name"));
+                        }
+                    }catch(JSONException ignored){}
+                    snapshot=scan(labels);
                     appsUpdated=true;
+                    if(!snapshot.equals(saved))media.putCatalog("apps",null,snapshot,stamp);
                 } catch(RuntimeException unavailable) {
                     // Retain the last complete snapshot if PackageManager is restarting.
                 } finally {
@@ -523,7 +631,7 @@ public class Home extends Activity {
             appsUpdated=false;
             return snapshot;
         }
-        private String scan() {
+        private String scan(Map<String,String> labels) {
             PackageManager pm = getPackageManager();
             JSONArray list = new JSONArray();
             Map<String,Intent> found=new HashMap<>();
@@ -536,8 +644,13 @@ public class Home extends Activity {
                         id.equals("com.amazon.tv.launcher") || id.equals("com.amazon.firehomestarter") ||
                         id.equals("com.amazon.tv.settings.v2") || id.equals("com.android.settings")) continue;
                     try {
-                        JSONObject row = new JSONObject().put("id",id).put("name",info.loadLabel(pm).toString());
+                        String revision=Integer.toHexString(Objects.hash(a.applicationInfo.sourceDir,a.name,
+                            new java.io.File(a.applicationInfo.sourceDir).lastModified(),Locale.getDefault()));
+                        String name=labels.get(id+":"+revision);
+                        if(name==null)name=info.loadLabel(pm).toString();
+                        JSONObject row = new JSONObject().put("id",id).put("name",name);
                         row.put(a.banner!=0||a.applicationInfo.banner!=0?"banner":"icon","https://appicons.invalid/"+id);
+                        row.put("revision",revision);
                         found.put(id,new Intent(query).setClassName(id,a.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
                         list.put(row);
                     } catch(Exception ignored) {}
@@ -585,10 +698,14 @@ public class Home extends Activity {
         boolean returning=HomeReturn.arrived();
         if(returning&&!ready)navigation=null;
         resumed=true;
+        artwork.pause(false);
         startFrames();
         if(remote!=null)remote.resume();
-        if(ready)screen.evaluateJavascript("resumeHome("+returning+","+hdmiLost+","+
-            (dirty||appsUpdated)+","+(now-paused>60000)+")",result->logReady("warm",now));
+        if(ready){
+            boolean rotate=now-paused>60000;
+            screen.evaluateJavascript("resumeHome("+returning+","+hdmiLost+","+
+                (dirty||appsUpdated)+","+rotate+")",result->logReady("warm",now));
+        }
     }
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
         if(!ready&&(e.getKeyCode()==KeyEvent.KEYCODE_BACK||e.getKeyCode()==KeyEvent.KEYCODE_ESCAPE))return true;
@@ -606,8 +723,11 @@ public class Home extends Activity {
         if(!focus&&controls!=null)controls.pause();
     }
     @Override protected void onPause() {
+        screen.setLayerType(View.LAYER_TYPE_NONE,null);
         paused=android.os.SystemClock.elapsedRealtime(); resumed=false; trailerRequest++;
         if(frames!=null)frames.stop();
+        artwork.pause(true);
+        if(!focus.hasCards())posters.reset();
         focus.clear();
         controls.pause();invalidatePreview();
         if(ready)screen.evaluateJavascript("rememberNavigation();Ambient.pause();Cinema.stop()",null);
@@ -617,7 +737,8 @@ public class Home extends Activity {
     @Override public void onTrimMemory(int level){
         super.onTrimMemory(level);
         if(frames!=null&&(level==TRIM_MEMORY_RUNNING_LOW||level==TRIM_MEMORY_RUNNING_CRITICAL))frames.memory();
-        if(posters!=null&&level>=TRIM_MEMORY_RUNNING_LOW)posters.trim();
+        if(posters!=null&&level>=TRIM_MEMORY_RUNNING_LOW)posters.trim(level!=TRIM_MEMORY_RUNNING_LOW);
+        if(artwork!=null&&level>=TRIM_MEMORY_RUNNING_LOW)artwork.trim();
         if(media!=null)media.trimMemory(level);
         if(ready && level>=TRIM_MEMORY_RUNNING_LOW)
             screen.evaluateJavascript(level>=TRIM_MEMORY_BACKGROUND||level==TRIM_MEMORY_RUNNING_CRITICAL?
@@ -625,6 +746,7 @@ public class Home extends Activity {
     }
     @Override protected void onDestroy() {
         if(frames!=null)frames.destroy();
+        artwork.destroy();
         posters.destroy();
         getSystemService(AudioManager.class).unregisterAudioDeviceCallback(display);
         if(remote!=null)remote.control("stop");
@@ -635,6 +757,8 @@ public class Home extends Activity {
         indexPool.execute(index::close);
         indexPool.shutdown();
         browsePool.shutdownNow();searchPool.shutdownNow();trailerPool.shutdownNow();
-        unregisterReceiver(changes);screen.destroy();sounds.release();super.onDestroy();
+        unregisterReceiver(changes);screen.destroy();
+        if(sounds!=null)sounds.release();
+        super.onDestroy();
     }
 }

@@ -33,6 +33,7 @@
     state.index=Math.min(rows.length-1,Math.max(0,index))
     const row=rows[state.index],next=list.children[state.index]
     const old=list.querySelector('.lit')
+    if(old===next)return
     if(old&&old!==next)old.classList.remove('lit')
     next.classList.add('lit')
     const value=valueOf(row.value)

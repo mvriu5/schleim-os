@@ -5,20 +5,80 @@ const GridFocus=(()=>{
  if(!bridge?.gridFocus)return {sync(){},accept(){return false}}
  const root=document.documentElement
  let grid=0,selected=-1,count=0,geometry
- let row,serial=0,nativeRows=false
+ let row,serial=0,nativeRows=false,canvas=false
+ const extended=!!bridge.gridWindow
+ function owns(kind){return canvas&&extended&&kind!==5}
+ function describe(item){
+  const providers=Library.serviceNames(item)
+  return JSON.stringify([item.poster||'',item.title||'',[item.type,item.year].filter(Boolean).join(' · '),
+   providers.length?providers[0]+(providers.length>1?' +'+(providers.length-1):''):'Kein Angebot',
+   Library.saved(item),Library.seen(item),!!config.contrast])
+ }
  function release(){
   if(!row)return
+  root.removeAttribute('data-poster-grid')
   for(const card of row.cards)card.removeAttribute('data-native-poster')
   row=null
  }
  function ready(id){
   if(row?.id!==id)return
+  if(row.canvas){
+   root.setAttribute('data-poster-grid',String(row.kind||2))
+   if(row.kind===2)Shelf.releaseWeb?.()
+   if(row.kind===3)SearchUI.releaseWeb?.()
+   return
+  }
   for(const card of row.cards)card.setAttribute('data-native-poster','')
  }
  function publish(state){
+  if(owns(state.kind)){
+   const {kind,items,index,size}=state
+   const first=kind===4?Math.max(0,Math.min(index-2,size-5)):
+    Math.max(0,index-index%5-(kind===1?5:0))
+   if(!row||row.items!==items||row.kind!==kind){
+    release()
+    row={canvas:true,kind,id:++serial,items,cards:[],sent:new Map()}
+   }
+   if(row.first===first)return
+   const reverse=first<row.first
+   const warm=!window.configLite&&Quality.profile()!=='performance'
+   const visible=kind===4?5:10
+   const left=kind===4?3:reverse?15:5
+   const start=Math.max(0,first-(warm?left:0))
+   const end=Math.min(size,first+visible+(warm?(kind===4?3:20-left):0))
+   const entries=[],next=new Map()
+   for(let i=start;i<end;i++){
+    const data=state.data(i)
+    if(!data)return
+    // Positions refer to an immutable list revision. The receiver retains
+    // precisely the preceding window, even if a decode was superseded.
+    entries.push(row.sent.get(i)===data?'':data)
+    next.set(i,data)
+   }
+   row.first=first;row.sent=next
+   bridge.gridWindow(row.id,start,first,entries.join('\n'),warm)
+   return
+  }
   if(!nativeRows||state.kind!==2){release();return}
   const first=state.index-state.index%5
   if(row&&row.items===state.items&&row.first===first)return
+  if(canvas){
+   if(!row||row.items!==state.items){
+    release()
+    row={canvas:true,id:++serial,items:state.items,cards:[]}
+   }
+   const start=Math.max(0,first-10)
+   const end=Math.min(state.size,first+20)
+   const entries=[]
+   for(let i=start;i<end;i++){
+    const card=state.cardAt(i)
+    if(!card)return
+    entries.push(card.posterData)
+   }
+   row.first=first
+   bridge.posterGrid(row.id,start,first,'['+entries.join(',')+']',!window.configLite&&Quality.profile()!=='performance')
+   return
+  }
   release()
   const entries=state.items.slice(first,first+5)
   const cards=entries.map((_,i)=>state.cardAt(first+i))
@@ -36,16 +96,30 @@ const GridFocus=(()=>{
  function renderer(enabled){
   release()
   nativeRows=enabled
+  canvas=enabled&&!!bridge.nativePosterGrid?.()
   rebind()
  }
  function current(){
   if(document.hidden||root.matches('.orbiting,.tvPaused')||edit||Safety.active||
-     Pairing.active||QuickMenu.active||TVSettings.active||SystemPanels.active||
-     Details.active||SearchUI.active)return null
+     Pairing.active||QuickMenu.active||SystemPanels.active)return null
+  if(TVSettings.active)return extended&&TVSettings.grid?.()||null
+  if(Details.active)return owns(4)&&Details.grid?.()||null
+  if(SearchUI.active)return owns(3)&&SearchUI.grid?.()||null
   if(Shelf.active)return Shelf.grid()
-  if(apps&&nav<0&&visible[pos])return {kind:1,index:pos,size:visible.length}
+  if(apps&&nav<0&&visible[pos])return {kind:1,index:pos,size:visible.length,items:visible,
+   data:i=>JSON.stringify([visible[i].id,visible[i].name,!!visible[i].banner,visible[i].revision])}
  }
  function measure(kind){
+  if(kind===3||kind===4||kind===5){
+   // Resting vw geometry, independent of the WebView entrance transition.
+   if(kind===5){
+    const width=(100-11.1-4*.92)/5
+    return [5.55-width*.0275,9.84+3.75+2.05-12.06*.0275,width*1.055,12.06*1.055,width+.92,12.98,2.16*1.055].map(n=>n/100)
+   }
+   const related=kind===4,w=related?16.6:16.5,h=related?24.9:24.75
+   return [(related?5.5:5.75)-w*.0215,(related?23.6:11.4)-h*.0215-.1,
+    w*1.043,h*1.043,related?18.1:18,0,(related?1.28:1.35)*1.043].map(n=>n/100)
+  }
   const app=kind===1
   const card=document.querySelector(app?'#grid .tile':'.shTrack .shPoster')
   if(!card||!card.offsetWidth)return
@@ -83,7 +157,8 @@ const GridFocus=(()=>{
   if(!geometry)return
   grid=kind;selected=index;count=size
   root.dataset.nativeGrid=String(kind)
-  bridge.gridFocus(kind,index,size,config.motion&&Quality.level<2&&!SceneMotion.reduced.matches,...geometry)
+  const glide=(kind===2||kind===3)&&canvas&&Quality.glide
+  bridge.gridFocus(kind,index,size,config.motion&&(glide||Quality.level<2)&&!SceneMotion.reduced.matches,...geometry)
   publish(state)
  }
  function accept(kind,from,to,size){
@@ -97,12 +172,14 @@ const GridFocus=(()=>{
   selected=to
   return true
  }
- const rebind=()=>{geometry=null;sync()}
+ const rebind=()=>{geometry=null;release();sync()}
+ function motionChanged(){selected=-1;sync()}
  function start(){
   nativeRows=!!bridge.nativePosters?.()
+  canvas=nativeRows&&!!bridge.nativePosterGrid?.()
   SceneMotion.watch(sync)
   window.addEventListener('resize',rebind)
   SceneMotion.reduced.addListener(rebind)
  }
- return {sync,accept,rebind,start,ready,renderer}
+ return {sync,accept,rebind,motionChanged,start,ready,renderer,owns,describe}
 })()

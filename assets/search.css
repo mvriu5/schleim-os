@@ -96,7 +96,7 @@
 }
 @keyframes findPulse{from{opacity:.54}to{opacity:.94}}
 .findArt:after{content:'';position:absolute;top:0;left:0;right:0;bottom:0;background:linear-gradient(transparent 42%,#02050ab3 65%,#02050afc 98%);border-radius:1.35vw;box-shadow:inset 0 0 0 1px #effaff26}
-.findCard.chosen{box-shadow:0 0 0 .28vw #c2ffeb,0 .2vw 1.4vw #73e8cd45;transform:scale(1.045)}
+.findCard.chosen{transform:scale(1.045)}
 .findName,.findInfo,.findProviders,.findTitle,.movieHeading,.movieSubtitle{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .findName,.findInfo,.findProviders{position:absolute;left:1vw;width:14.5vw;bottom:5.4vw;font-size:1.46vw;font-weight:600}
 .findInfo,.findProviders{font-size:1.16vw;font-weight:400}

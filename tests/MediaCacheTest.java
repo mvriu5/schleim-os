@@ -71,7 +71,18 @@ public final class MediaCacheTest {
             Arrays.fill(chars,'a');
             String key=new String(chars);
             long oldCatalog=reopened.catalogVersion();
+            reopened.putCatalog("home",ids,json);
+            check(json.equals(reopened.getCatalog("home",ids,60000)),"Read home snapshot");
+            check(reopened.getCatalog("home",null,60000)==null,"Scope home snapshot to providers");
+            byte[] icon={1,2,3,4};
+            reopened.saveAppIcon("p1",icon,reopened.imageStamp());
+            check(Arrays.equals(icon,reopened.appIcon("p1")),"Reuse app artwork");
+            MediaCache cold=new MediaCache(temp);
+            check(Arrays.equals(icon,cold.appIcon("p1")),"Read before image directory scan");
+            check(!(Boolean)field(field(cold,"images"),"indexed"),"Cold hit must not scan unrelated images");
+            check(reopened.appIcon("p2")==null,"App update invalidates artwork");
             reopened.clear();
+            check(reopened.appIcon("p1")==null,"Clear app artwork");
             reopened.putCatalog("popular",ids,json,oldCatalog);
             put.invoke(images,key,new byte[256],oldVersion);
             check((Long)field(images,"bytes")==0,"A delayed write must not refill the cleared cache");

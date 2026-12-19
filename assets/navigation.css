@@ -1,10 +1,10 @@
 :root{
  --milk:rgba(255,255,255,.125);
  --rim:transparent;
- --frosted:blur(clamp(6px,.78vw,14px)) saturate(.78) brightness(.72);
- --shine:0 .22vw .62vw #00000029,inset 0 0 .42vw #ffffff09;
- --milk-focus:rgba(255,255,255,.90);
- --shine-focus:0 .2vw .68vw #0004
+ --frosted:blur(1.35vw) saturate(.78) brightness(.72);
+ --shine:0 .28vw .95vw #00000029,inset 0 0 .76vw #ffffff09;
+ --milk-focus:rgba(255,255,255,.80);
+ --shine-focus:0 .24vw .94vw #0004,0 0 1.2vw #ffffff14
 }
 /* Use the scene itself as the material. The keys share one blurred keyboard. */
 nav,#spotlight .sp-action,.sp-provider,.sp-score,
@@ -18,13 +18,9 @@ nav button.focus,#spotlight .sp-action.sp-focused,.shTab.lit,.shProvider.lit,
  background:var(--milk-focus);color:#101116;border-color:transparent;
  box-shadow:var(--shine-focus);text-shadow:none
 }
-/* No backdrop pass for badges, nested buttons, or the solid provider grid.
-   The containing panel is already frosted. */
-.sp-provider,.sp-score,.td-type,#pairTV .pairActions button,.shProvider:not(.lit){
+/* Nested controls share the panel's backdrop. */
+#pairTV .pairActions button{
  -webkit-backdrop-filter:none;backdrop-filter:none
-}
-body:not(.highContrast) :is(.sp-provider,.sp-score,.td-type){
- background:#1b1c2175
 }
 aside,#pairTV .pairPanel,#safetyTV .safe-panel,.qPanel,.td-sheet{
  background:var(--milk);border:1px solid var(--rim);box-shadow:var(--shine);
@@ -61,7 +57,7 @@ nav:after,#spotlight .sp-action:after,.sp-provider:after,.sp-score:after,
 .shGlass:after,.shHelp:after,.shProvider:after,.td-type:after,.td-back:after,.td-action:after,
 .td-sheet:after,.td-window:after,.td-empty:after,.td-score:after,.td-clear:after,
 #finder .glass:after,aside:after,#pairTV .pairPanel:after,#pairTV .pairActions button:not(.chosen):after,
-.tsKeys:after,.tsSearch:not(.lit):after,
+.tsCard:after,.tsKeys:after,.tsSearch:not(.lit):after,
 .qPanel:after,.safe-panel:after,.safe-key:not(.safe-lit):after,#safeNotice:after{
  content:"";position:absolute;inset:-1px;pointer-events:none;border-radius:inherit;
  padding:1px;
@@ -70,6 +66,18 @@ nav:after,#spotlight .sp-action:after,.sp-provider:after,.sp-score:after,
  -webkit-mask-composite:xor;mask-composite:exclude
 }
 aside:after{inset:0}
+/* Let the highlights fade out before the straight edges. */
+body:not(.highContrast) .tsCard.lit::before{
+ content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+ z-index:3;padding:clamp(1px,.1vw,2px);animation:none;
+ background:radial-gradient(circle at 0 0,#ffffffdb,transparent 24%),
+  radial-gradient(circle at 100% 0,#ffffffbf,transparent 24%),
+  radial-gradient(circle at 0 100%,#ffffff9c,transparent 22%),
+  radial-gradient(circle at 100% 100%,#ffffffb3,transparent 22%);
+ -webkit-mask:linear-gradient(white,white) content-box,linear-gradient(white,white);
+ -webkit-mask-composite:xor;mask-composite:exclude
+}
+.tsCard.lit:after{display:none}
 #spotlight .sp-focused:after,#titleDetail .td-current:after,.shProvider.lit:after{display:none}
 }
 @supports not (-webkit-mask-composite:xor){
@@ -85,13 +93,13 @@ body:not(.apps) #browser,body:not(.apps) #store,body:not(.apps) #backHome,
 body:before{z-index:2}
 #intro{z-index:20}
 body:not(.still) .sp-card:hover,body:not(.still) .td-action:active{transform:scale(1.035)}
-body:not(.still) .tile.focus:after,body:not(.still) .shPoster.lit:before{
+body:not(.still) .tile.focus:after{
  content:"";position:absolute;z-index:2;pointer-events:none;top:0;left:0;right:0;bottom:0;
  background:linear-gradient(145deg,#fff3,transparent 58%);border-radius:inherit;animation:lightIn .12s ease-out both
 }
 @keyframes lightIn{from{opacity:0;transform:translateY(.16vw)}to{opacity:1;transform:none}}
 /* Blend the selected title down to the same neutral tone as the grid. */
-body:not(.highContrast) :is(#shelf:not(.shRapid),#finder.browsing){--frosted:blur(clamp(4px,.5vw,9px)) brightness(.72)}
+body:not(.highContrast) :is(#shelf,#finder.browsing){--frosted:blur(.68vw) saturate(.78) brightness(.72)}
 #shelf,#finder.browsing{background:#0b0c11}
 #finder:not(.browsing){background:linear-gradient(170deg,#090b14a6,#171b285c 34%,#090a10d9 78%,#05060a)}
 .filmPreview{position:absolute;inset:0 0 auto;height:34vw;overflow:hidden;pointer-events:none}
@@ -110,10 +118,16 @@ body:not(.highContrast) :is(#shelf:not(.shRapid),#finder.browsing){--frosted:blu
 .shTab.picked:not(.lit){background:#ffffff2a;color:white;box-shadow:none}
 .shCaption,.movieSubtitle{color:#ebebef;text-shadow:0 1px .4vw #080911}
 .shTitle,.movieHeading{text-shadow:0 .14vw .72vw #02081969}
+.shPoster.lit,.findCard.chosen,.tile.focus,.td-current .td-cover{
+ box-shadow:0 .35vw 1.2vw .09vw #0007
+}
 .shPoster.lit,.findCard.chosen{
  transform:translateY(-.1vw) scale(1.043);
- box-shadow:0 0 0 .17vw #ffffffea,0 .35vw 1.2vw .09vw #0007
 }
+body:not(.highContrast) :is(.shPoster.lit,.findCard.chosen,.tile.focus,.td-current .td-cover){
+ box-shadow:0 0 0 max(2px,.18vw) #fff,0 .35vw 1.2vw #0007
+}
+.highContrast :is(.shPoster.lit,.findCard.chosen,.tile.focus,.td-current .td-cover){box-shadow:var(--shine-focus)}
 .shLabel,.findLabel{
  position:absolute;z-index:1;left:.48vw;bottom:.49vw;width:15.54vw;padding:.56vw .57vw;
  line-height:1.39;border-radius:.98vw;text-shadow:0 1px .35vw #02071987
@@ -121,7 +135,7 @@ body:not(.highContrast) :is(#shelf:not(.shRapid),#finder.browsing){--frosted:blu
 .findLabel>*{position:static;width:auto}
 .shService,.findProviders{color:var(--aura)}
 .shPoster.lit .shLabel,.findCard.chosen .findLabel{
- background:#16161a70;box-shadow:var(--shine);
+ background:var(--milk);box-shadow:var(--shine);
  -webkit-backdrop-filter:var(--frosted);backdrop-filter:var(--frosted)
 }
 .shPoster.lit:after,.findCard.chosen .findArt:after{
@@ -138,27 +152,49 @@ body:not(.still) #pairTV .pairPanel{animation-duration:.13s}
 .fastNav :is(.findCard,.td-cover){transition:none}
 .fastNav :is(.findCards,.td-track,.td-strip){transition-duration:.09s}
 .fastNav .findArt img.posterReady{animation:none;transition:none}
-.fastNav #shelf .shPoster.lit,.fastNav .findCard.chosen{
- box-shadow:0 0 0 .2vw #f5fafc
-}
 .fastNav #shelf .shPoster.lit:after,.fastNav #finder .findCard.chosen .findArt:after{
  background:linear-gradient(transparent 41%,#02060d9c 65%,#02050bf7 96%)
 }
-.fastNav .findCard.chosen .findLabel{
- -webkit-backdrop-filter:none;backdrop-filter:none;background:#12141d96
-}
 .still *,.still *:before,.still *:after{animation:none!important;transition:none!important}
-/* The Android overlay draws one continuous outline above the scrolling track. */
+/* Android owns the focus outline when the remote cursor is active. */
+html[data-native-grid="1"] #grid .tile.focus:after{display:none}
+html[data-native-grid="1"] body #grid .tile.focus:before,
+html[data-native-grid="2"] body #shelf .shPoster.lit:before{display:none}
 html[data-native-grid="1"] #grid .tile.focus,
-html[data-native-grid="2"] body #shelf .shPoster.lit{box-shadow:none}
-/* Keep the selected card and readable contrast as the blur pass is removed. */
-body.conserve,body.conserve :is(#shelf,#finder,.tsCard,.sysPanel){
- --frosted:none!important;
+html[data-native-grid="2"] body #shelf .shPoster.lit,
+html[data-native-grid="3"] body #finder .findCard.chosen,
+html[data-native-grid="4"] body #titleDetail .td-current .td-cover{box-shadow:none}
+html[data-poster-grid="1"] #grid,
+html[data-poster-grid="3"] #finder .findCards,
+html[data-poster-grid="4"] .td-cover{opacity:0}
+html[data-native-grid="4"] .td-strip,html[data-native-grid="3"] #finder .cinema{transition:none}
+/* Keep the material stable as Balanced changes load levels. Explicit
+   low-power modes retain the white tint but skip live backdrop passes. */
+body.lowEffects:not(.highContrast),body.lowEffects:not(.highContrast) :is(#shelf,#finder.browsing){
+ --frosted:none;--milk:rgba(255,255,255,.17)
 }
-body.conserve:not(.highContrast){
- --milk:rgba(25,34,49,.92);--shine:inset 0 0 0 1px #ffffff24
-}
-body.conserve #shelf .shPoster.lit .shLabel,
-body.conserve .findCard.chosen .findLabel{background:#12141dcf}
 body.conserve .filmPreview img{filter:none}
+/* The help pill sits on an opaque footer. Canvas owns the poster captions
+   after handoff. Neither surface needs another WebView backdrop pass. */
+#shelf .shHelp,html[data-poster-grid] #shelf .shLabel{
+ -webkit-backdrop-filter:none;backdrop-filter:none
+}
 body.eco #daySky{display:none}
+
+/* Native artwork sits behind the WebView. Keep labels and pointer targets in the DOM. */
+html:not(.orbiting) body.nativeHome:not(.apps,.shelving,.searching,.open,.inSystem,.tvSettingsOpen){
+ background:transparent
+}
+.nativeHome:not(.apps,.shelving,.searching,.open,.inSystem,.tvSettingsOpen) :is(#sky,#daySky,.sp-art,.sp-shade){
+ clip-path:polygon(0 0,100% 0,100% 38.08vw,0 38.08vw)
+}
+.nativeHome .sp-card.nativeImage{background:transparent}
+.nativeHome .nativeImage .sp-fallback{visibility:hidden}
+html:not(.orbiting) body.nativeScene.shelving:not(.searching){background:transparent}
+html:not(.orbiting) .nativeScene.shelving:not(.searching) :is(#sky,#daySky,#starlight){visibility:hidden}
+.nativeScene.shelving:not(.searching) #shelf{background:linear-gradient(transparent 33.9vw,#0b0c11 34vw)}
+body:not(.still,.fastNav) :is(.tile,.shPoster,.findCard,.td-cover,.sp-action,.tsCard){
+ transition-timing-function:cubic-bezier(.2,.72,.24,1)
+}
+body.apps:not(.still,.fastNav) #grid{transition:transform .13s cubic-bezier(.2,.72,.24,1)}
+html[data-native-grid="1"] body.apps #grid{transition:none}

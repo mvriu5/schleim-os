@@ -58,9 +58,18 @@ final class MediaCache {
         images=new Disk(new File(cacheDir,"slime-art-v1"),64*MIB,true);
         catalogs=new Disk(new File(cacheDir,"slime-lists-v1"),4*MIB,false);
         // Warm the index before the first scroll. Never scan directories on the UI thread.
-        writes.execute(()->{catalogs.index();images.index();});
+        writes.execute(catalogs::index);
     }
     void setLite(boolean enabled){lite=enabled;}
+    void warmImages(){writes.execute(images::index);}
+    byte[] appIcon(String version){
+        return images.get(keyFor("app:"+version),Long.MAX_VALUE,POSTER_LIMIT);
+    }
+    void saveAppIcon(String version,byte[] bytes,long stamp){
+        if(bytes!=null&&bytes.length<=POSTER_LIMIT)
+            images.put(keyFor("app:"+version),bytes,stamp);
+    }
+    long imageStamp(){return images.generation;}
     void trimMemory(int level){
         if(level<5)return;
         synchronized(recent){
@@ -130,7 +139,7 @@ final class MediaCache {
         if(bytes.length<=2*MIB)catalogs.put(key,bytes,generation);
     }
     private static String listKey(String category,String[] providers){
-        if(category==null||!category.matches("popular|new|movies|shows"))return null;
+        if(category==null||!category.matches("popular|new|movies|shows|home|apps"))return null;
         TreeSet<String> ids=new TreeSet<>();
         if(providers!=null&&providers.length>64)return null;
         if(providers!=null)for(String id:providers){
@@ -337,8 +346,16 @@ final class MediaCache {
             Entry entry;
             DataInputStream opened;
             synchronized(this){
-                index();
-                entry=sizes.get(f);
+                // One cold read should not wait for a directory scan. The first
+                // write still indexes the whole directory and enforces the budget.
+                if(artwork&&!indexed){
+                    long length=f.length();
+                    if(length<=0||length>limit)return null;
+                    entry=new Entry((int)length,0);
+                }else{
+                    index();
+                    entry=sizes.get(f);
+                }
                 if(entry==null||entry.length>limit)return null;
                 if(!artwork){
                     long age=System.currentTimeMillis()-entry.modified;
@@ -347,7 +364,7 @@ final class MediaCache {
                 // Open before releasing the lock so atomic replacements cannot
                 // pair an old length with a newer version of the same file.
                 try{opened=new DataInputStream(new FileInputStream(f));}
-                catch(IOException missing){sizes.remove(f);bytes-=entry.length;return null;}
+                catch(IOException missing){if(sizes.remove(f)!=null)bytes-=entry.length;return null;}
             }
             try(DataInputStream in=opened){
                 byte[] data=new byte[entry.length];

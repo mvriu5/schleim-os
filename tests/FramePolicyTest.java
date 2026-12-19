@@ -10,6 +10,10 @@ public class FramePolicyTest {
     }
     public static void main(String[] args){
         FramePolicy p=new FramePolicy();
+        p.dropped(1,1);check(p.level(),0);
+        p.dropped(9,2);check(p.level(),1);
+        p.quiet(8002);check(p.level(),0);
+        p=new FramePolicy();
         window(p,100,16,50,0);
         window(p,200,5,51,0);
         window(p,300,6,51,1);

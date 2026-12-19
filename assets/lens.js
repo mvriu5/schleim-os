@@ -65,7 +65,10 @@
  function move(el){
   if(!el||!supported)return
   const body=document.body.classList
-  if(document.hidden||reduced.matches||body.contains('still'))return reset()
+  if(document.hidden||reduced.matches||body.contains('still')||body.contains('fastNav')){
+   if(flight||layout)reset()
+   return
+  }
   const host=el.closest(groups)
   if(!host||!el.isConnected||el.closest('[hidden]')||host.style.visibility==='hidden')return reset()
   const prior=last.get(host)

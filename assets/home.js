@@ -1,12 +1,14 @@
 'use strict'
 const $=s=>document.querySelector(s), tv=window.Stick
 let config={hidden:[],order:[],sound:true,motion:true,clicks:true,delay:2,lite:false,mascot:true,cinema:"scenes",boot:true,contrast:false,profile:'balanced'}
-try{Object.assign(config,JSON.parse(tv?tv.read():localStorage.schleim||'{}'))}catch(e){}
+try{Object.assign(config,window.bootConfig||JSON.parse(tv?tv.read():localStorage.schleim||'{}'));delete window.bootConfig}catch(e){}
 const demo=['Netflix','Prime Video','YouTube','Disney+','Spotify','ARD Mediathek','ZDF','Joyn','Plex','Silk','Twitch','WOW']
 const colors=['#190f19','#095aac','#fff','#10328e','#1ed760','#064d9d','#fc8600','#141523','#25252a','#167788','#7135c6','#2852a5']
-const tone=new Audio('start.wav')
-tone.preload='none'
-function play(){tone.currentTime=0;tone.play().catch(()=>{$('#status').textContent='OK für Klangvorschau';document.addEventListener('keydown',()=>{tone.play().catch(()=>{});$('#status').textContent='Vorschau'},{once:true})})}
+let tone
+function play(){
+ if(!tone)tone=new Audio('start.wav')
+ tone.currentTime=0;tone.play().catch(()=>document.addEventListener('keydown',()=>tone.play().catch(()=>{}),{once:true}))
+}
 let all=[],visible=[],pos=0,edit=false,row=0,start=0,apps=false,nav=-1,hero=0,titles=[],requestNo=0
 function save(){
  const json=JSON.stringify(config)
@@ -39,7 +41,8 @@ function refresh(){
   const i=demo.findIndex(s=>a.name.toLowerCase().includes(s.toLowerCase()))
   return config.order.length+(i<0?100:i)
  }
- all.sort((a,b)=>rank(a)-rank(b)||a.name.localeCompare(b.name))
+ const ranks=new Map(all.map(app=>[app,rank(app)]))
+ all.sort((a,b)=>ranks.get(a)-ranks.get(b)||a.name.localeCompare(b.name))
  if(panel==='apps')row=Math.min(row,all.length)
  visible=all.filter(a=>!config.hidden.includes(a.id))
  if(restoreApp!=null&&all.length){
@@ -50,19 +53,53 @@ function refresh(){
  if(apps)render()
  if(edit)options()
 }
+let savedHome='',snapshotScope
+function restoreHome(){
+ if(!tv?.homeSnapshot)return
+ try{
+  const scope=JSON.stringify(Library.selected())
+  const data=tv.homeSnapshot(scope)
+  const items=JSON.parse(data)
+  if(!Array.isArray(items)||!items.length)return
+  titles=items
+  snapshotScope=scope
+  savedHome=scope+data
+  Spotlight.show(titles)
+  Spotlight.focus(nav<0?hero:-1)
+  $('#intro').classList.add('skip')
+ }catch(e){}
+}
+let saveTimer
+function saveHome(){
+ if(!tv?.rememberHome)return
+ clearTimeout(saveTimer)
+ const scope=JSON.stringify(Library.selected()),items=titles
+ saveTimer=setTimeout(()=>{
+  if(items!==titles||!items.length||scope!==JSON.stringify(Library.selected()))return
+  const data=JSON.stringify(items.slice(0,5))
+  if(savedHome!==scope+data){
+   savedHome=scope+data
+   tv.rememberHome(scope,data)
+  }
+ },650)
+}
 async function refreshHome(){
  const id=++requestNo
  try{
   const results=await Library.list('popular')
   if(id!==requestNo||apps)return
   const same=results.length&&results.length===titles.length&&results.slice(0,5).every((item,i)=>titles[i]===item)
+  if(!results.length)throw Error()
   titles=results
-  if(!titles.length)throw Error()
+  snapshotScope=undefined
+  saveHome()
   if(same){Spotlight.update();resumeCinema()}
   else {Spotlight.show(titles);SearchUI.warmHome(titles)}
+  $('#intro').classList.add('skip')
   Spotlight.focus(nav<0?hero:-1)
  }catch(e){
   if(id!==requestNo||apps)return
+  if(snapshotScope===JSON.stringify(Library.selected())&&titles.length)return
   titles=[]
   Spotlight.problem(tv?'Katalog nicht erreichbar. OK zum Wiederholen oder ↑ für deine Apps.':'Die Mediathek lädt auf dem Fire TV. Über ↑ erreichst du die Apps.')
  }
@@ -85,6 +122,12 @@ function render(){
  const grid=$('#grid');grid.textContent=''
  visible.forEach((app,i)=>{
   const tile=element(grid,'tile')
+  if(GridFocus.owns?.(1)&&nav<0){
+   tile.setAttribute('aria-label',app.name)
+   tile.textContent=app.name
+   tile.onclick=()=>{nav=-1;pos=i;key(23)}
+   return
+  }
   if(app.banner){
    tile.style.backgroundImage='url("'+app.banner+'")'
    tile.style.backgroundSize='cover'
@@ -107,25 +150,38 @@ function render(){
  focusTile()
  if(edit)options()
 }
+let focusedTile,appScroll=-1
 function focusTile(){
  const current=nav<0?visible[pos]:null
- $('#count').textContent=current?(pos+1)+' / '+visible.length:''
- $('#status').textContent=(tv?'':'Vorschau   ·   ')+(current?current.name:'')
- const last=$('.tile.focus'),next=current?$('#grid').children[pos]:null
+ if(!current&&GridFocus.owns?.(1)&&$('#grid .tile[aria-label]')&&visible.length){
+  render();return
+ }
+ const last=focusedTile,next=current?$('#grid').children[pos]:null
  if(last!==next){
   if(last)last.classList.remove('focus')
   if(next)next.classList.add('focus')
+  focusedTile=next
  }
- $('#grid').style.transform='translateY(-'+Math.max(0,Math.floor(pos/5)-1)*10.74+'vw)'
+ const scroll=Math.max(0,Math.floor(pos/5)-1)
+ if(scroll!==appScroll){
+  appScroll=scroll
+  $('#grid').style.transform='translate3d(0,-'+scroll*10.74+'vw,0)'
+ }
  GridFocus.sync()
 }
 
+let focusedNav
 function paint(){
  const selected=navIds()[nav]
- document.querySelectorAll('nav button').forEach(el=>el.classList.toggle('focus',el.id===selected))
+ const next=selected?document.getElementById(selected):null
+ if(focusedNav!==next){
+  focusedNav?.classList.remove('focus')
+  next?.classList.add('focus')
+  focusedNav=next
+  if(next)Lens.move(next)
+ }
  if(apps)focusTile()
  else Spotlight.focus(nav<0?hero:-1)
- if(selected)Lens.move(document.getElementById(selected))
  if(!apps)GridFocus.sync()
 }
 function showApps(value){
@@ -159,10 +215,12 @@ function selectSetting(i){
  if(i<0){settings(false);return}
  TVSettings.close()
  if(![3,13,14].includes(i)){
-  return SystemPanels.open(i)
+  SystemPanels.open(i)
+  return GridFocus.sync()
  }
  panel=i===3?'apps':i===13?'main':'safety'
  edit=true;row=start=0
+ GridFocus.sync()
  document.body.classList.add('open')
  options()
 }
@@ -194,7 +252,7 @@ function settingAction(name){
    if(tv&&all.some(a=>a.id==='com.ionitech.airscreen'))return tv.launch('com.ionitech.airscreen')
    settings(false);return showApps(true)
   case 'sound':config.clicks=!config.clicks;break
-  case 'startupSound':config.sound=!config.sound;if(config.sound)play();else tone.pause();break
+  case 'startupSound':config.sound=!config.sound;if(config.sound)play();else tone?.pause();break
   case 'ambient':
    config.delay=delays[(delays.indexOf(config.delay)+1)%delays.length]
    Ambient.setDelay(config.delay);break
@@ -300,7 +358,7 @@ function settingKey(k){
   if(row===1){openPairing();return}
   if(row===3){settings(false);Ambient.start();return}
   if(row===4)config.clicks=!config.clicks
-  if(row===5){config.sound=!config.sound;if(config.sound)play();else tone.pause()}
+  if(row===5){config.sound=!config.sound;if(config.sound)play();else tone?.pause()}
   if(row===6)config.motion=!config.motion
   if(row===8)config.mascot=!config.mascot
   if(row===9)config.lite=!config.lite
@@ -350,7 +408,7 @@ function resumeHome(returning,hdmiLost,updated,rotate){
   if(updated)refresh()
   if(SystemPanels.active)SystemPanels.refresh()
   if(!hdmiLost)resumeCinema()
-  if(rotate)nextScene()
+  if(rotate&&!apps&&!Shelf.active&&!Details.active&&!SearchUI.active)nextScene()
  })
 }
 function phoneSearch(q){
@@ -361,6 +419,7 @@ function phoneSearch(q){
 }
 let lastArrowTime=-Infinity,navIdle
 function navigationActivity(){
+ Quality.navigating()
  const now=performance.now()
  if(now-lastArrowTime<160||navIdle){
   if(!navIdle)document.body.classList.add('fastNav')
@@ -380,9 +439,9 @@ function key(k,nativeSound=false,kind,from,to,size){
  if(Safety.active){Safety.key(k);return}
  if(Pairing.active){Pairing.key(k);return}
  if(QuickMenu.active){QuickMenu.key(k);return}
- if(k>=19&&k<=22)Mascot.react('move',k)
+ if(k>=19&&k<=22&&!navIdle)Mascot.react('move',k)
  if(k===23)Mascot.react('click')
- if(TVSettings.active&&!(k>=100&&k<=103)){TVSettings.key(k);return}
+ if(TVSettings.active&&!(k>=100&&k<=103)){TVSettings.key(k,GridFocus.accept(kind,from,to,size)?to:null);return}
  if(SystemPanels.active&&!(k>=100&&k<=103)){SystemPanels.key(k);return}
  if(k===104){QuickMenu.open();return}
  if(k>=100&&k<=103){
@@ -392,8 +451,8 @@ function key(k,nativeSound=false,kind,from,to,size){
   if(k===103)Ambient.start()
   return
  }
- if(Details.active){Details.key(k);return}
- if(SearchUI.active){SearchUI.key(k);return}
+ if(Details.active){Details.key(k,GridFocus.accept(kind,from,to,size)?to:null);return}
+ if(SearchUI.active){SearchUI.key(k,GridFocus.accept(kind,from,to,size)?to:null);return}
  if(Shelf.active){Shelf.key(k,nativeSound,GridFocus.accept(kind,from,to,size)?to:null);return}
  if(edit){settingKey(k);return}
  if(k===82){settings(true);return}
@@ -421,7 +480,7 @@ function key(k,nativeSound=false,kind,from,to,size){
   else if(k===22&&pos<visible.length-1)pos++
   if(k===23&&visible[pos]){
    if(tv)tv.launch(visible[pos].id)
-   else $('#status').textContent=visible[pos].name+' öffnet sich auf dem Stick'
+   else Safety.notice(visible[pos].name+' öffnet sich auf dem Stick')
    return
   }
  }
@@ -465,12 +524,16 @@ function startHome(){
   if(typeof state.app==='string'){apps=true;restoreApp=state.app;document.body.classList.add('apps');time()}
   if(Number.isInteger(state.nav)&&navIds()[state.nav])nav=state.nav
   restoreNav=nav
- }else if(config.sound)play()
+ }else if(config.sound)requestAnimationFrame(play)
  refresh()
  paint()
  if(tv?.inputReady)tv.inputReady()
  if(state?.shelf)Shelf.restore(state.shelf)
- else if(!apps)refreshHome()
+ else if(!apps){
+  restoreHome()
+  if(titles.length)requestAnimationFrame(()=>{if(!apps)refreshHome()})
+  else refreshHome()
+ }
 }
 startHome()
 

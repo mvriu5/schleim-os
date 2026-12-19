@@ -14,6 +14,17 @@
  root.id='shelf'
  root.hidden=true
  const preview=Library.preview(root)
+ let prefetch,step=1
+ function anticipate(){
+  clearTimeout(prefetch)
+  if(!window.Stick?.anticipate||!window.allowPreload||!browse||services())return
+  const next=items[index+step]?.backdrop
+  if(!next)return
+  prefetch=setTimeout(()=>{
+   if(api.active&&browse&&!document.hidden&&!SceneMotion.blocked()&&!Details.active&&!SearchUI.active&&
+      window.allowPreload&&items[index+step]?.backdrop===next)Stick.anticipate(next)
+  },480)
+ }
  const bar=node(root,'shBar')
  const glass=node(bar,'shGlass')
  const lead=node(root,'shLead')
@@ -38,9 +49,10 @@
   return btn
  })
  let tab=0, cursor=0, index=0, browse=false, items=[], ticket=0, timer, waiting=false, failed=false
- let lastMove=-Infinity,settle,rapid=false,frame=0
+ let lastMove=-Infinity,settle,rapid=false,frame=0,captionPending=false,catchUp
  function flush(){
-  if(!frame)return
+  if(!frame&&!catchUp)return
+  clearTimeout(catchUp);catchUp=null
   cancelAnimationFrame(frame);frame=0
   if(api.active)paint()
  }
@@ -48,8 +60,10 @@
   flush()
   rapid=false
   root.classList.remove('shRapid')
+  if(captionPending&&api.active)paintCaption()
   if(api.active&&!waiting&&!document.hidden&&!Details.active&&!SearchUI.active&&!window.QuickMenu?.active){
    preview(services()?undefined:items[index],0)
+   anticipate()
   }
  }
  function motion(){
@@ -99,8 +113,10 @@
     const genres=Array.isArray(item.genres)?item.genres.slice(0,2):[]
     card.subtitle=[item.type,item.year,...genres,...providers.slice(0,3)].filter(Boolean).join('   ·   ')
    }
+   const saved=Library.saved(item)
+   card.posterData=JSON.stringify([item.poster||'',item.title||'',detail.textContent,service.textContent,saved,Library.seen(item),!!config.contrast])
    Library.posterBadge(card,item)
-   if(mode()==='saved'||Library.saved(item)){
+   if(mode()==='saved'||saved){
     if(!mark){
      mark=node(card,'shMark')
      window.Ice.add(mark,'mark')
@@ -148,6 +164,7 @@
   const target=move(offset),delta=scroll-lastScroll
   track.style.transform=target
   if(lastScroll>=0&&Math.abs(delta)===1&&!waiting&&track.animate&&
+     !document.documentElement.hasAttribute('data-poster-grid')&&
      !(rapid&&document.documentElement.dataset.nativeGrid==='2')&&
      !reduced.matches&&!document.body.classList.contains('still')){
    travel=Math.max(-1.25,Math.min(1.25,delta+remaining))
@@ -222,10 +239,18 @@
   }
   return next
  }
+ function paintCaption(){
+  captionPending=false
+  const current=items[index]
+  text(title,!services()&&current?current.title:tabs[tab][1])
+  text(caption,services()?'Wähle deine Abos. Ohne Auswahl siehst du alle Dienste. Keine automatische Kontoprüfung.':
+   current?cardAt(index).subtitle:'')
+ }
  function paint(){
   const row=Math.floor(index/columns())
   const scroll=services()?Math.max(0,Math.min(row,Math.ceil(items.length/4)-4)):row
-  if(scroll!==lastScroll)scrollToRow(scroll)
+  const moved=scroll!==lastScroll
+  if(moved)scrollToRow(scroll)
   picked=highlight(picked,buttons[tab],'picked')
   const next=(!browse||!items.length)&&buttons[cursor]
   if(next&&next!==focused&&!rapid)Lens.move(next)
@@ -233,17 +258,16 @@
   lit=highlight(lit,browse&&items.length&&cardAt(index),'lit')
   const current=items[index]
   if(waiting&&!current)preview.freeze()
-  else if(!rapid)preview(services()?undefined:current)
-  text(title,!services()&&current?current.title:tabs[tab][1])
-  let subtitle=''
-  if(services()){
-   subtitle='Wähle deine Abos. Ohne Auswahl siehst du alle Dienste. Keine automatische Kontoprüfung.'
-  }else if(current){
+  else if(!rapid){preview(services()?undefined:current,180);anticipate()}
+  if(!services()&&current){
    if(!posters)posters=SearchUI.posterWindow()
-   posters.show(items,scroll,2,cardAt,index)
-   subtitle=cardAt(index).subtitle
+   if(!browse||!GridFocus.owns?.(2))posters.show(items,scroll,2,cardAt,index)
   }
-  text(caption,subtitle)
+  // The native cursor responds immediately. Avoid rasterizing text for
+  // intermediate titles while the remote is repeating.
+  if(rapid&&browse&&current&&!services()&&document.documentElement.hasAttribute('data-poster-grid'))
+   captionPending=true
+  else paintCaption()
   const hint=browse?(services()?'OK  Auswahl ändern':'OK  Details     ·     ▶  Öffnen     ·     ☰  Merkliste'):
    (cursor===tabs.length-1?'OK  Suche öffnen':failed?'OK  Erneut versuchen':'↓  Auswählen')
   if(lastHint!==hint){
@@ -326,6 +350,8 @@
   load()
  }
  function close(){
+  clearTimeout(catchUp);catchUp=null
+  captionPending=false
   if(frame){cancelAnimationFrame(frame);frame=0}
   api.active=false
   clearTimeout(settle);lastMove=-Infinity;settleMotion()
@@ -373,6 +399,7 @@
    return
   }
   const width=columns()
+  if(k>=19&&k<=22)step=k===19?-width:k===20?width:k===21?-1:1
   if(target!==null)index=target
   else if(k===19){
    if(index<width)browse=false
@@ -384,7 +411,15 @@
   // Keep the logical selection current for OK even if the device delivers
   // multiple D-pad repeats in one frame. Only paint the final cursor position.
   if(native&&rapid&&browse){
-   if(!frame)frame=requestAnimationFrame(()=>{frame=0;if(api.active)paint()})
+   // Android already knows the cursor and owns a window of decoded rows.
+   // Keep the reserve populated when approaching either edge, otherwise
+   // coalesce WebView work until the remote pauses.
+   clearTimeout(catchUp);catchUp=null
+   const line=Math.floor(index/5)
+   if(target!==null&&document.documentElement.hasAttribute('data-poster-grid')&&
+      Math.abs(line-lastScroll)<=1&&!frame){
+    catchUp=setTimeout(flush,85)
+   }else if(!frame)frame=requestAnimationFrame(()=>{frame=0;if(api.active)paint()})
   }else paint()
  }
  function anchor(){
@@ -396,7 +431,8 @@
   open(saved.category,saved.browse)
  }
  function grid(){
-  if(browse&&!services()&&items[index])return {kind:2,index,size:items.length,items,cardAt}
+  if(browse&&!services()&&items[index])return {kind:2,index,size:items.length,items,cardAt,
+   data:i=>cardAt(i)?.posterData||GridFocus.describe(items[i])}
  }
- const api=window.Shelf={active:false,open,close,key,refresh,current:()=>browse&&!services()?items[index]:null,paint,anchor,restore,grid}
+ const api=window.Shelf={releaseWeb:()=>posters?.clear(),sceneReady:preview.sceneReady,active:false,open,close,key,refresh,current:()=>browse&&!services()?items[index]:null,paint,anchor,restore,grid}
 })()

@@ -24,7 +24,6 @@
 .row span.yes:before{background:var(--aura)}
 .findOption.chosen{background:var(--frost)}
 .findField span:not(:empty):after{border-color:var(--aura)}
-.tile.focus,.findCard.chosen{box-shadow:0 0 0 .17vw #fffe,0 .35vw 1.2vw #0007}
 #finder .findSheet{background-color:var(--base)}
 #intro{background-color:var(--base)}
 

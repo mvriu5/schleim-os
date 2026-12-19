@@ -1,5 +1,63 @@
 # SchleimOS auf dem Fire TV Stick der 3. Generation
 
+## Native Hintergrundwechsel und Startleiste mit 4.11.0
+
+Fire TV Stick der 3. Generation, Balanced, drei Folgen zu je 24 Eingaben ab dem zweiten Poster. Android hat mehrere Eingaben für einen Zeichenvorgang zusammengefasst.
+
+| Lauf | Zeichenvorgänge | Median bis onDraw | Median bis FrameCompleted | p95 bis FrameCompleted | Unter 50 ms bis FrameCompleted |
+|---|---:|---:|---:|---:|---:|
+| 1 | 16 | 7,3 ms | 15,4 ms | 60,4 ms | 15 |
+| 2 | 20 | 7,4 ms | 14,1 ms | 36,6 ms | 19 |
+| 3 | 18 | 7,0 ms | 25,4 ms | 47,1 ms | 18 |
+
+52 von 54 Fokuszeichnungen blieben unter 50 ms. Die Mediane bis FrameCompleted lagen höher als bei 4.5.3. Die Messung endet vor der Bildausgabe am Fernseher und enthält keine Aussage zur tatsächlichen Verzögerung der Fernbedienung.
+
+Nach der Installation lud der Launcher die passende Startvorschau und meldete nach 3,60 s Eingabebereitschaft. Die beiden vorherigen Testbuilds lagen bei 4,07 und 4,03 s. Das Ziel von unter 3 s ist weiterhin offen. Die ersten zehn Filmkarten waren im letzten Test nach 358 ms vollständig. Beim Rückkehrtest über die Fire-TV-Einstellungen meldete der Launcher 351 ms und bei der erneuten Aktivierung 28 ms ab onResume. Eine laufende Videowiedergabe war kein Teil des Tests.
+
+Nach jeweils sechs Schritten abwärts und aufwärts meldete dumpsys meminfo für den Launcher 234.193 KiB PSS im Zwischenbuild und 218.552 KiB im letzten Build. Davon entfielen 137.094 bzw. 135.575 KiB auf Grafik. Die beiden Stichproben erlauben keine Aussage über dauerhafte Einsparungen.
+
+## App-Raster und Filmnavigation mit 4.5.3
+
+Fire TV Stick der 3. Generation, Balanced mit automatischer Anpassung, drei Folgen zu je 24 Eingaben ab dem zweiten Poster. Android fasst schnelle Eingaben vor dem Zeichnen zusammen. Die Zeiten gelten nur für zugeordnete Fokuszeichnungen und enden bei FrameCompleted, also vor der tatsächlichen Bildausgabe am Fernseher.
+
+| Lauf | Zeichenvorgänge | Median bis onDraw | Median bis FrameCompleted | p95 bis FrameCompleted | Unter 50 ms bis FrameCompleted |
+|---|---:|---:|---:|---:|---:|
+| 1 | 18 | 6,1 ms | 12,4 ms | 51,3 ms | 17 |
+| 2 | 13 | 4,6 ms | 9,5 ms | 43,6 ms | 13 |
+| 3 | 17 | 5,8 ms | 9,7 ms | 26,5 ms | 17 |
+
+Vor dem Aufschub der Hintergrundarbeit lagen 49 von 55 zugeordneten Frames unter 50 ms, danach 47 von 48. Last und effektive Grafikstufe schwankten während der Messung. Die erste vollständige Filmansicht mit zehn Bildern brauchte im letzten Lauf 427 ms. Die Kaltstarts bis zur Eingabebereitschaft nach Installation lagen bei 4,46 und 5,39 s in den letzten beiden Builds. Ein Startzeitgewinn ist damit nicht belegt.
+
+Das Raster meldete bei zehn großen und fünf kleinen Filmkarten 6.750 KiB Bitmap-Speicher. Fünfzehn große Karten würden 9.000 KiB belegen. Diese Zahlen beschreiben nur die Karten im Raster. Bildcache, WebView und übriger Prozess kommen hinzu.
+
+Beim aufgezeichneten Wechsel von der Startseite zu Apps erschien kein vorgezogener Fokus. Der Glascontainer zeigt nur die Kacheln. Bei der Filmauswahl blieben die Bedienhinweise sichtbar.
+
+## Glasflächen und Fokus mit 4.5.2
+
+Auf dem Fire TV Stick der 3. Generation liefen unter Balanced wieder drei Folgen zu je 24 Eingaben ab dem zweiten Poster. Android speichert die WebView während der nativen Rasteransicht als Hardware-Layer. Die ausgewählte Karte und die Glanzlichter an ihren Ecken werden separat gezeichnet.
+
+| Lauf | Zugeordnete Zeichenvorgänge | Median bis onDraw | Median bis FrameCompleted | p95 bis FrameCompleted | Unter 50 ms bis FrameCompleted |
+|---|---:|---:|---:|---:|---:|
+| 1 | 17 | 6,9 ms | 15,6 ms | 48,9 ms | 17 |
+| 2 | 17 | 6,7 ms | 13,5 ms | 54,9 ms | 16 |
+| 3 | 16 | 8,3 ms | 12,8 ms | 44,7 ms | 16 |
+
+49 von 50 zugeordneten Fokusbildern blieben unter 50 ms. In 4.5.1 waren es 57 von 60. Bei schnellem Blättern fasst die App mehrere Eingaben zu einem Bild zusammen. Die Messung beginnt in der App und endet am Android-Frame. Sie erfasst weder die komplette Gleitbewegung noch die Ausgabe des Fernsehers. Wegen der kleinen Stichprobe reagiert das p95 empfindlich auf einzelne Verzögerungen.
+
+## Durchgängiges Filmraster mit 4.5.1
+
+Auf demselben Stick mit Balanced liefen drei Folgen von je 24 Eingaben ab dem zweiten Poster ohne Bildschirmaufnahme. Die Methode entspricht 4.5.0. Der Fokusrahmen und die Poster werden getrennt gezeichnet.
+
+| Lauf | Zugeordnete Zeichenvorgänge | Median bis onDraw | Median bis FrameCompleted | p95 bis FrameCompleted | Unter 50 ms bis FrameCompleted |
+|---|---:|---:|---:|---:|---:|
+| 1 | 20 | 7,1 ms | 24,9 ms | 44,2 ms | 19 |
+| 2 | 19 | 6,6 ms | 24,9 ms | 55,2 ms | 17 |
+| 3 | 21 | 8,4 ms | 30,0 ms | 35,6 ms | 21 |
+
+57 von 60 Fokusbildern blieben unter 50 ms (95 % gegenüber 86 % bei 4.5.0). Die langsamsten Wechsel fielen in diesen Läufen kürzer aus. Die Mediane lagen höher. Bei gehaltenen Tasten können Zwischenpositionen entfallen.
+
+Eine separate Bildschirmaufnahme zeigte bei 4.5.0 eine leere aktive Reihe während des Wechsels. Bei 4.5.1 blieb die bereits sichtbare Reihe bei zwei Wechseln nach unten und zwei zurück durchgehend zu sehen. Für die neu einlaufende untere Reihe erschienen beim ersten Wechsel kurz Platzhalter. Mit laufender Aufnahme meldete Android nach 213, 129, 141 und 130 ms jeweils zehn gezeichnete Poster. Diese Zeiten umfassen die Gleitbewegung, sofern sie lief. Zur Wiederholung mit `--ez measureFocus true` protokolliert `SchleimGrid` die Zeit von der Zeilenauswahl bis zum Zeichnen der ruhenden Ansicht und die Anzahl der tatsächlich verfügbaren Bilder.
+
 ## Leistungsprofile mit 4.5.0
 
 Auf Fire OS 7 (API 28) lief **Balanced** mit der nativen Fokusmarkierung. Je Durchgang wurden 24 Richtungstasten ab dem zweiten Poster gesendet. Die Tabelle zählt separat gezeichnete Fokusänderungen. Mehrere Eingaben können in einem Bild zusammenfallen. `tests/focus.cjs` ordnet die Zeichenvorgänge über Zeitstempel den Android-Frames zu.

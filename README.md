@@ -27,13 +27,33 @@ Wähle unter **Einstellungen → SchleimOS → Meine Dienste** deine Anbieter. O
 
 [Handy als Fernbedienung](Anleitung.md#handy-als-fernbedienung) · [Bluetooth und Controller](Anleitung.md#bluetooth-und-eingabe) · [Bildschirm spiegeln](Anleitung.md#bildschirm-spiegeln) · [Weltraumszenen](Weltraum/Alle.mp4)
 
+## Darstellung und Start mit 4.11.0
+
+Apps und Filme haben denselben durchgehenden weißen Auswahlrahmen. Die Einstellungen behalten die dezenten Glasecken. Bei Einzelbewegungen wächst die ausgewählte Karte kurz an. Schnelle Wiederholungen überspringen die Vergrößerung. Bei einem direkten Richtungswechsel setzt die Filmreihe die Bewegung an ihrer aktuellen Position fort.
+
+Die Startseite kann die letzten fünf Titel für die ausgewählten Dienste aus dem lokalen Cache anzeigen. Diese Vorschau läuft nach 72 Stunden ab. Die App prüft die verfügbaren Startziele beim Start über Fire OS und verwendet gespeicherte Beschriftungen, solange App-Version, Startaktivität und Sprache übereinstimmen. **Datenschutz → Cache leeren** löscht die gespeicherten Listen und Bilder.
+
+Android zeichnet die fünf Startposter und die Hintergrundwechsel der Mediathek. Bei freier Kapazität lädt der Launcher nach einer kurzen Pause das nächste Hintergrundbild in Blätterrichtung vor. Er teilt die Startposter mit der Filmansicht, nutzt bis zu zwei wiederverwendbare Bildpuffer und hält höchstens 24 kleine Farbvorlagen für die Glasbeschriftung vor. Das Budget für fertige Karten hängt vom verfügbaren Java-Heap ab und sinkt bei hoher Last auf höchstens 4 MiB.
+
+## Navigation und Glasflächen mit 4.5.3
+
+Die App-Übersicht zeigt im Glascontainer nur die App-Kacheln. Die Auswahl erscheint mit dem Raster. Bei Filmen und Serien umgibt eine durchgehende Kontur das ausgewählte Poster. Die Tastenhinweise bleiben dort sichtbar.
+
+Android zeichnet die Kacheln für Apps, Mediathek, Suchergebnisse und ähnliche Titel. Die WebView übermittelt bei Zeilenwechseln nur neue oder geänderte Kartendaten. Zwei Hintergrundthreads laden zuerst die sichtbaren Bilder. Bei Richtungswechseln bleiben die vorherigen Karten kurz in voller Größe verfügbar. Nach 180 ms ohne Zeilenwechsel kann ein Thread kleinere Vorschauen in Blätterrichtung vorbereiten.
+
+Balanced und Ultra zeigen die milchweißen Glasflächen mit Hintergrundunschärfe. Die Beschriftung der Filmkarten wird einmal aus dem jeweiligen Poster berechnet. Beim seitlichen Blättern aktualisiert Android nur die vergrößerte Karte und den Fokusrahmen. Performance und Eco verwenden transparentes Weiß ohne laufende Unschärfeberechnung. Der hohe Kontrast behält seine dunklen Flächen.
+
+In der Mediathek zeichnet Android die aktive und die darunter sichtbare Filmreihe gemeinsam. Bereits vorbereitete Karten bewegen sich mit der Reihe. Bei verfügbaren Bildern gleitet das Raster im Profil Balanced auch dann kurz weiter, wenn aufwendigere Effekte pausieren. Die Einstellung „Animationen“ hat Vorrang. Performance und Eco verzichten auf das Gleiten und auf spekulative Downloads.
+
+Während du blätterst, folgt der Fokus direkt der Fernbedienung. Die Hintergrundvorschau wartet kurz auf die letzte Auswahl. Balanced übernimmt Änderungen der Grafikstufe nach einer Eingabepause von 350 ms. Temperaturwarnungen können die Grafik sofort reduzieren.
+
 ## Leistungsprofile mit 4.5
 
 Unter **Einstellungen → Töne und Bildschirm → Leistungsprofil** stehen vier Profile zur Wahl.
 
 | Profil | Verhalten |
 |---|---|
-| Balanced (Standard) | Reduziert bei langsamen Frames zuerst Unschärfe, Vorladen und Vorschauen. Bei anhaltender Last oder knappem Speicher pausieren auch Animationen. Die Effekte kehren stufenweise zurück. |
+| Balanced (Standard) | Reduziert bei langsamen Frames zuerst Vorladen und Vorschauen. Bei anhaltender Last oder knappem Speicher pausieren auch Animationen. Die Glasflächen bleiben erhalten. |
 | Ultra | Verwendet die gewählten Effekte unabhängig von den Framezeiten. |
 | Performance | Schaltet Unschärfe, automatische Vorschauen, Vorladen und bewegte Übergänge ab. |
 | Eco | Nutzt zusätzlich kleinere Bilder und einen ruhigen Hintergrund. |
@@ -56,7 +76,7 @@ Im [Vergleich auf dem Fire TV Stick](Messung.md) brauchte Android Views im Media
 
 In der App-Übersicht und den Filmreihen der Mediathek berechnet Android die nächste Auswahl und zeichnet den Rahmen. Hältst du eine Richtung gedrückt, erhöht sich das Tempo nach 0,7 und 1,4 Sekunden, sofern die Fernbedienung entsprechend schnell Tastensignale sendet. Einzelne Tastendrücke bleiben ungefiltert. Bei ausgeschalteten Animationen bleibt der Rahmen ruhig.
 
-Die WebView zeichnet weiterhin Menüs, Dialoge und die angeschnittene nächste Reihe. Bei schnellen Bewegungen kann die Bildausgabe hinter der Auswahl zurückbleiben.
+Die WebView zeichnet weiterhin Menüs und Dialoge. Bei schnellen Bewegungen kann die Bildausgabe hinter der Auswahl zurückbleiben.
 
 ## Start und Rückkehr mit 4.1
 

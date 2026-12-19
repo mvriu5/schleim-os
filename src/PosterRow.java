@@ -13,56 +13,264 @@ import java.io.InputStream;
 import java.util.concurrent.*;
 import java.util.function.IntConsumer;
 
-/** One interactive five-card row. All decoding, text layout and compositing is off the UI thread. */
+/** Canvas viewport with a legacy single-row GL backend. */
 final class PosterRow extends FrameLayout {
     private final MediaCache media;
+    private final ArtworkLayer home;
+    // Only private decode buffers enter this pool. Published cards can still be on the GPU.
+    private final ArrayBlockingQueue<Bitmap> buffers=new ArrayBlockingQueue<>(2);
+    private final int budget=(int)Math.max(4L<<20,Math.min(8L<<20,Runtime.getRuntime().maxMemory()/10));
+    private volatile boolean constrained;
+    private final LruCache<String,Bitmap> frosts=new LruCache<>(24);
+    private final java.util.concurrent.atomic.AtomicBoolean anticipating=new java.util.concurrent.atomic.AtomicBoolean();
+    void anticipate(String url){
+        if(constrained||!decoder.getQueue().isEmpty()||decoder.getActiveCount()>0||
+           android.os.SystemClock.uptimeMillis()<pressureUntil||!anticipating.compareAndSet(false,true))return;
+        int request=generation;
+        decoder.execute(()->{
+            try{if(request==generation&&!constrained)media.image(Uri.parse(url));}
+            finally{anticipating.set(false);}
+        });
+    }
+    void pressure(boolean high){
+        if(constrained==high)return;
+        constrained=high;
+        if(high){cancelWarm();buffers.clear();grid.trim(false);}
+        cache.resize(high?Math.min(budget,4<<20):budget);
+    }
     private final IntConsumer ready;
-    private final ThreadPoolExecutor decoder=new ThreadPoolExecutor(1,1,5,TimeUnit.SECONDS,
-        new ArrayBlockingQueue<>(1),new ThreadPoolExecutor.DiscardOldestPolicy());
-    private final LruCache<String,Bitmap> cache=new LruCache<>(12);
+    private final ThreadPoolExecutor decoder=new ThreadPoolExecutor(2,2,5,TimeUnit.SECONDS,
+        new ArrayBlockingQueue<>(32),new ThreadPoolExecutor.DiscardOldestPolicy());
+    private final LruCache<String,Bitmap> cache=new LruCache<String,Bitmap>(budget){
+        protected int sizeOf(String key,Bitmap image){return image.getAllocationByteCount();}
+    };
+    private final java.util.function.Function<String,android.webkit.WebResourceResponse> artwork;
+    private String[] metadata=new String[0];
+    private int base,session,kind;
+    private float dy;
+    private volatile long pressureUntil;
+    private final PosterGrid grid=new PosterGrid(this);
+    private final View selection;
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
     private final RectF rect=new RectF();
     private volatile int generation;
+    private Runnable pendingWarm;
+    private void cancelWarm(){
+        if(pendingWarm!=null)removeCallbacks(pendingWarm);
+        pendingWarm=null;
+    }
     private int first,selected,token;
+    private long expand,lastSelection;
+    private boolean animate;
+    boolean expanding(){return expand!=0;}
+    void ease(RectF box){
+        if(expand==0)return;
+        float remaining=Math.min(1,Math.max(0,1-(getDrawingTime()-expand)/100f));
+        if(remaining==0){expand=0;return;}
+        float inset=(kind==GridNavigation.APPS?.028f:.016f)*remaining*remaining;
+        box.inset(box.width()*inset,box.height()*inset);
+        selection.postInvalidateOnAnimation();
+    }
     private float x,y,w,h,dx;
     private Bitmap[] cards;
     private String mode="web";
     private PosterGL gl;
     private boolean announced;
 
-    PosterRow(Context context,MediaCache media,IntConsumer ready){
+    PosterRow(Context context,MediaCache media,ArtworkLayer home,java.util.function.Function<String,android.webkit.WebResourceResponse> artwork,IntConsumer ready){
         super(context);
         this.media=media;
+        this.home=home;
         this.ready=ready;
+        this.artwork=artwork;
+        // Android can replay the unchanged grid display list on horizontal moves.
+        // Only this one enlarged card and the focus outline change.
+        selection=new View(context){
+            @Override protected void onDraw(Canvas canvas){
+                if(!gridEnabled())return;
+                Bitmap image=grid.selection(selected);
+                if(image==null)return;
+                bounds(rect,selected,true);
+                ease(rect);
+                canvas.drawBitmap(image,null,rect,paint);
+            }
+        };
+        addView(selection,LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT);
         decoder.allowCoreThreadTimeOut(true);
         setWillNotDraw(false);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
     }
 
     boolean enabled(){return !"web".equals(mode);}
+    int selectedIndex(){return selected;}
+    boolean showing(){return grid.showing();}
+    boolean gridEnabled(){return "view".equals(mode);}
     void mode(String next){
         reset();
         mode="gl".equals(next)?"gl":"view".equals(next)?"view":"web";
     }
     void reset(){
+        expand=lastSelection=0;
+        cancelWarm();
         generation++;
+        metadata=new String[0];session=0;
         decoder.getQueue().clear();
+        anticipating.set(false);
+        grid.clear();
+        selection.invalidate();
         cards=null;
         if(gl!=null){removeView(gl);gl=null;}
         invalidate();
     }
-    void trim(){cache.evictAll();}
+    void trim(){trim(true);}
+    void trim(boolean critical){
+        cancelWarm();
+        buffers.clear();
+        frosts.evictAll();
+        pressureUntil=android.os.SystemClock.uptimeMillis()+(critical?8000:2500);
+        if(critical)cache.evictAll();else cache.trimToSize(3*1024*1024);
+        grid.trim(critical);invalidate();
+    }
     void destroy(){reset();decoder.shutdownNow();trim();}
 
-    void bind(int index,float x,float y,float w,float h,float dx){
+    void bind(int kind,int index,int count,float x,float y,float w,float h,float dx,float dy,boolean motion){
+        animate=motion;
+        if(!animate)expand=0;
+        this.kind=kind;this.dy=dy;
         this.x=x;this.y=y;this.w=w;this.h=h;this.dx=dx;
-        selected=index;
-        redraw();
+        if(gridEnabled()){grid.bind(kind,count,motion);invalidate();}
+        select(index);
     }
     void select(int index){
+        if(selected!=index){
+            long now=android.os.SystemClock.uptimeMillis();
+            expand=animate&&!constrained&&grid.showing()&&now-lastSelection>160&&
+                grid.top()==GridNavigation.first(kind,index,grid.count())?now:0;
+            lastSelection=now;
+        }
         selected=index;
+        if(gridEnabled()){grid.select(index);selection.invalidate();return;}
         if(cards!=null&&index>=first&&index<first+cards.length)redraw();
     }
+    void warm(String data){
+        int request=generation;
+        decoder.execute(()->{
+            String[] cards=data.split("\\n",11);
+            for(int i=0;i<Math.min(10,cards.length);i++){
+                if(constrained||generation!=request||android.os.SystemClock.uptimeMillis()<pressureUntil)return;
+                decode(request,GridNavigation.POSTERS,-1,cards[i],false,false);
+            }
+        });
+    }
+    void window(int id,int start,int top,String data,boolean lite,boolean warm,boolean measure){
+        String[] list=data.split("\\n",-1);
+        if(list.length>30||top-start>=list.length)return;
+        for(int i=0;i<list.length;i++){
+            if(!list[i].isEmpty())continue;
+            int prior=start+i-base;
+            if(session!=id||prior<0||prior>=metadata.length)return;
+            list[i]=metadata[prior];
+        }
+        cancelWarm();
+        boolean moving=session==id;
+        boolean reverse=moving&&top<first;
+        session=id;metadata=list;base=start;first=top;
+        int request=++generation;
+        decoder.getQueue().clear();
+        anticipating.set(false);
+        grid.begin(id,measure);
+        final int type=kind,visible=kind==GridNavigation.RELATED?5:10;
+        if(constrained)grid.window(Math.max(start,top-5),Math.min(start+list.length,top+visible+5));
+        else grid.window(start,start+list.length);
+        int[] order=GridNavigation.order(start,list.length,top,selected,visible,reverse);
+        // One speculative job leaves a worker available for an immediate turn.
+        java.util.ArrayList<Runnable> ahead=new java.util.ArrayList<>();
+        for(int at:order){
+            boolean small=at<top||at>=top+visible;
+            if(small&&(!warm||constrained))continue;
+            Bitmap original=small?grid.fullSize(at):null;
+            if(original!=null){
+                ahead.add(()->{
+                    try{
+                        Bitmap thumb=Bitmap.createScaledBitmap(original,160,original.getHeight()/2,true);
+                        post(()->{if(generation==request)grid.reduce(at,original,thumb);});
+                    }catch(OutOfMemoryError low){cache.evictAll();}
+                });
+                continue;
+            }
+            if(grid.resident(at,small))continue;
+            String json=list[at-start];
+            if(!small){
+                Bitmap hit=cache.get(type+":"+lite+":false"+json);
+                if(hit!=null){grid.put(at,hit,"");continue;}
+            }
+            Runnable job=()->decode(request,type,at,json,lite,small);
+            if(small)ahead.add(job);else decoder.execute(job);
+        }
+        if(ahead.isEmpty())return;
+        Runnable batch=()->{
+            for(Runnable task:ahead){
+                if(generation!=request||android.os.SystemClock.uptimeMillis()<pressureUntil)return;
+                task.run();
+            }
+            if(measure)post(()->{if(generation==request)grid.logWindow();});
+        };
+        // Keep the previous row intact through short direction reversals.
+        if(!moving)decoder.execute(batch);
+        else{
+            pendingWarm=()->{
+                pendingWarm=null;
+                if(generation==request)decoder.execute(batch);
+            };
+            postDelayed(pendingWarm,180);
+        }
+    }
+    private void decode(int request,int type,int at,String json,boolean lite,boolean small){
+        if(request!=generation||small&&constrained)return;
+        String key=type+":"+lite+":"+small+json;
+        Bitmap image=small?null:cache.get(key);
+        String label="";
+        try{
+            if(image==null){
+                JSONArray item=new JSONArray(json);
+                label=item.optString(1);
+                image=type==GridNavigation.APPS?app(item,small):compose(item,small,type==GridNavigation.RELATED);
+                // Thumbnails already live in the viewport. Keep the LRU for full cards.
+                if(image!=null&&!small&&request==generation)cache.put(key,image);
+            }
+        }catch(Exception ignored){/* A missing image must not block other tiles. */}
+        catch(OutOfMemoryError low){cache.evictAll();}
+        final Bitmap result=image;
+        final String title=label;
+        if(at>=0&&request==generation)post(()->{
+            if(request==generation)grid.put(at,result,title);
+        });
+    }
+    private Bitmap app(JSONArray item,boolean small)throws Exception{
+        Bitmap source;
+        try(InputStream input=artwork.apply(item.getString(0)).getData()){
+            source=BitmapFactory.decodeStream(input);
+        }
+        if(source==null)return null;
+        Bitmap out=Bitmap.createBitmap(small?160:320,small?90:180,Bitmap.Config.ARGB_8888);
+        Canvas c=new Canvas(out);
+        if(small)c.scale(.5f,.5f);
+        Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+        Path clip=new Path();clip.addRoundRect(0,0,320,180,29,29,Path.Direction.CW);
+        c.clipPath(clip);
+        if(item.optBoolean(2))c.drawBitmap(source,null,new Rect(0,0,320,180),p);
+        else{
+            c.drawColor(0xff45464c);
+            c.drawBitmap(source,null,new Rect(112,22,208,118),p);
+            TextPaint text=new TextPaint(Paint.ANTI_ALIAS_FLAG);
+            text.setColor(Color.WHITE);text.setTextSize(25);text.setTextAlign(Paint.Align.CENTER);
+            c.drawText(TextUtils.ellipsize(item.getString(1),text,290,TextUtils.TruncateAt.END).toString(),160,153,text);
+        }
+        source.recycle();
+        return out;
+    }
+    void refreshSelection(){selection.invalidate();}
+    void presented(int id){ready.accept(id);}
     void load(int id,int start,String data,boolean lite){
         if(!enabled())return;
         final int request=++generation;
@@ -81,7 +289,7 @@ final class PosterRow extends FrameLayout {
                     String key=lite+item.toString();
                     Bitmap card=cache.get(key);
                     if(card==null){
-                        card=compose(item);
+                        card=compose(item,false,false);
                         if(request!=generation||card==null)return;
                         cache.put(key,card);
                     }
@@ -99,41 +307,91 @@ final class PosterRow extends FrameLayout {
         });
     }
 
-    private Bitmap compose(JSONArray item)throws Exception{
+    private Bitmap compose(JSONArray item,boolean small,boolean related)throws Exception{
         String url=item.getString(0);
         if(!url.startsWith("https://images.justwatch.com/poster/"))return null;
-        Bitmap source;
-        try(InputStream input=media.image(Uri.parse(url)).getData()){
-            source=BitmapFactory.decodeStream(input);
+        Bitmap source=home.source(url);
+        boolean borrowed=source!=null;
+        if(!borrowed)try(InputStream input=media.image(Uri.parse(url)).getData()){
+            BitmapFactory.Options options=new BitmapFactory.Options();
+            options.inSampleSize=small&&!url.contains("/s166/")?2:1;
+            options.inMutable=true;
+            options.inBitmap=input.markSupported()?buffers.poll():null;
+            input.mark(524288);
+            try{source=BitmapFactory.decodeStream(input,null,options);}
+            catch(IllegalArgumentException incompatible){
+                if(options.inBitmap==null)throw incompatible;
+                options.inBitmap=null;
+                input.reset();
+                source=BitmapFactory.decodeStream(input,null,options);
+            }
         }
         if(source==null)return null;
-        Bitmap out=Bitmap.createBitmap(320,480,Bitmap.Config.ARGB_8888);
+        Bitmap out=Bitmap.createBitmap(small?160:320,small?240:480,Bitmap.Config.ARGB_8888);
         Canvas c=new Canvas(out);
+        if(small)c.scale(.5f,.5f);
         Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
         float s=Math.max(320f/source.getWidth(),480f/source.getHeight());
         float ox=(320-source.getWidth()*s)/2,oy=(480-source.getHeight()*s)/2;
         c.drawBitmap(source,null,new RectF(ox,oy,320-ox,480-oy),p);
-        source.recycle();
-        p.setShader(new LinearGradient(0,200,0,480,0x0002050c,0xf802050c,Shader.TileMode.CLAMP));
-        c.drawRect(0,200,320,480,p);
-        p.setShader(null);
-        p.setColor(0x78101823);
-        c.drawRoundRect(9,337,311,470,19,19,p);
-        TextPaint text=new TextPaint(Paint.ANTI_ALIAS_FLAG);
-        for(int i=0;i<3;i++){
-            text.setColor(i==2?0xff94ffde:Color.WHITE);
-            text.setTextSize(i==0?29:23);
-            text.setFakeBoldText(i==0);
-            String label=TextUtils.ellipsize(item.getString(i+1),text,279,TextUtils.TruncateAt.END).toString();
-            c.drawText(label,20,379+i*36,text);
-        }
-        text.setTextAlign(Paint.Align.CENTER);
-        text.setTextSize(32);
-        for(int i=0;i<2;i++)if(item.getBoolean(4+i)){
-            int cx=i==0?279:41;
+        if(!borrowed&&(constrained||source.getAllocationByteCount()>768*1024||
+            android.os.SystemClock.uptimeMillis()<pressureUntil||!buffers.offer(source)))source.recycle();
+        if(!related){
+            p.setShader(new LinearGradient(0,200,0,480,0x0002050c,0xf802050c,Shader.TileMode.CLAMP));
+            c.drawRect(0,200,320,480,p);
+            p.setShader(null);
+            // Frost the actual artwork once on the decoder, never during a focus move.
+            if(item.optBoolean(6,false)){
+                p.setColor(0xeb060a13);
+                c.drawRoundRect(9,337,311,470,19,19,p);
+            }else{
+                Bitmap sample=frosts.get(url);
+                if(sample==null){
+                    sample=Bitmap.createBitmap(24,11,Bitmap.Config.ARGB_8888);
+                    new Canvas(sample).drawBitmap(out,small?new Rect(4,168,156,235):new Rect(9,337,311,470),new Rect(0,0,24,11),p);
+                    frosts.put(url,sample);
+                }
+                BitmapShader blur=new BitmapShader(sample,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP);
+                Matrix scale=new Matrix();
+                scale.setScale(302f/24,133f/11);
+                scale.postTranslate(9,337);
+                blur.setLocalMatrix(scale);
+                p.setShader(blur);
+                c.drawRoundRect(9,337,311,470,19,19,p);
+                p.setShader(new LinearGradient(9,337,100,470,0x39ffffff,0x1affffff,Shader.TileMode.CLAMP));
+                c.drawRoundRect(9,337,311,470,19,19,p);
+                p.setShader(new LinearGradient(9,337,311,470,0x80ffffff,0x20ffffff,Shader.TileMode.CLAMP));
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(1.5f);
+                c.drawRoundRect(9,337,311,470,19,19,p);
+                p.setStyle(Paint.Style.FILL);
+                p.setShader(null);
+
+            }
+            TextPaint text=new TextPaint(Paint.ANTI_ALIAS_FLAG);
+            text.setShadowLayer(4,0,1,0x99000000);
+            for(int i=0;i<3;i++){
+                text.setColor(i==2?0xff94ffde:Color.WHITE);
+                text.setTextSize(i==0?29:23);
+                text.setFakeBoldText(i==0);
+                String label=TextUtils.ellipsize(item.getString(i+1),text,279,TextUtils.TruncateAt.END).toString();
+                c.drawText(label,20,379+i*36,text);
+            }
+            text.setTextAlign(Paint.Align.CENTER);
+            text.setTextSize(32);
+            for(int i=0;i<2;i++)if(item.getBoolean(4+i)){
+                int cx=i==0?279:41;
+                p.setColor(0xe0081122);
+                c.drawCircle(cx,40,25,p);
+                c.drawText(i==0?"★":"✓",cx,51,text);
+            }
+        }else if(item.optBoolean(5)){
             p.setColor(0xe0081122);
-            c.drawCircle(cx,40,25,p);
-            c.drawText(i==0?"★":"✓",cx,51,text);
+            c.drawCircle(41,40,25,p);
+            p.setTextAlign(Paint.Align.CENTER);
+            p.setColor(Color.WHITE);
+            p.setTextSize(32);
+            c.drawText("✓",41,51,p);
         }
         // Bake one rounded alpha mask into each reusable card for both backends.
         p.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
@@ -145,12 +403,14 @@ final class PosterRow extends FrameLayout {
         return out;
     }
 
-    private void bounds(RectF box,int i){
-        float u=getWidth(),left=(x+i*dx)*u,top=y*u;
+    void bounds(RectF box,int i,boolean enlarged){
+        float u=getWidth(),left=(x+(kind==GridNavigation.RELATED?i-grid.top():i%5)*dx)*u,top=y*u;
+        if(kind==GridNavigation.APPS&&i>=grid.top()+5)top+=dy*u;
         box.set(left,top,left+w*u,top+h*u);
-        if(first+i!=selected){
-            box.inset(w*u*.02061f,h*u*.02061f);
-            box.offset(0,u*.001f);
+        if(!enlarged){
+            float inset=kind==GridNavigation.APPS?.03402f:.02061f;
+            box.inset(w*u*inset,h*u*inset);
+            if(kind!=GridNavigation.APPS)box.offset(0,u*.001f);
         }
     }
     private void announce(){
@@ -172,7 +432,7 @@ final class PosterRow extends FrameLayout {
         }
         RectF[] boxes=new RectF[cards.length];
         for(int i=0;i<boxes.length;i++){
-            bounds(boxes[i]=new RectF(),i);
+            bounds(boxes[i]=new RectF(),i,first+i==selected);
             boxes[i].offset(0,-top);
         }
         gl.render(cards,boxes,token);
@@ -182,12 +442,13 @@ final class PosterRow extends FrameLayout {
     }
     private void fallback(PosterGL failed){
         if(gl!=failed)return;
-        removeView(gl);gl=null;mode="view";invalidate();
+        removeView(gl);gl=null;mode="row";invalidate();
     }
     @Override protected void onDraw(Canvas c){
+        if(gridEnabled()){grid.draw(c,paint,rect);return;}
         if(cards==null||gl!=null)return;
         for(int i=0;i<cards.length;i++){
-            bounds(rect,i);
+            bounds(rect,i,first+i==selected);
             c.drawBitmap(cards[i],null,rect,paint);
         }
         announce();

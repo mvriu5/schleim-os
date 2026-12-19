@@ -98,7 +98,7 @@ body.trailerMode .td-relatedSummary{max-width:100%}
  position:relative;width:100%;height:24.9vw;background:#23252d;border-radius:1.28vw;
  overflow:hidden;transition:transform 120ms cubic-bezier(.16,.76,.26,1)
 }
-.td-current .td-cover{transform:translateY(-.1vw) scale(1.043);box-shadow:0 0 0 .17vw #ffffffea,0 .35vw 1.2vw .09vw #0007}
+.td-current .td-cover{transform:translateY(-.1vw) scale(1.043)}
 .td-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .td-fallback{height:100%;display:flex;align-items:center;justify-content:center;text-align:center;padding:1.2vw;font-size:1.7vw}
 .td-badge{position:absolute;top:.82vw;right:.82vw;width:2.55vw;height:2.55vw;box-shadow:0 .14vw .78vw #0007;z-index:1}

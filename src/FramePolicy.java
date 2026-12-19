@@ -7,6 +7,13 @@ final class FramePolicy {
     private int frames,slow,stalls,clean,level;
     private long changed,lastStress,recoveredAt=-1;
     private boolean relapse;
+    void dropped(int count,long now){
+        // A busy metrics thread may miss the frames that cost the most.
+        if(count<WINDOW/2)return;
+        stress(now);
+        clean=0;
+        if(level==0){level=1;changed=now;}
+    }
 
     int level(){return level;}
     static int thermalFloor(int status){return status>=4?3:status>=3?2:status>=2?1:0;}

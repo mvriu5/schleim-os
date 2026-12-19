@@ -26,7 +26,7 @@
 @keyframes shPulse{to{opacity:.72}}
 .shPoster img,.shPoster:after{position:absolute;top:0;left:0;width:100%;height:100%;object-fit:cover}
 .shPoster:after{content:'';background:linear-gradient(transparent 41%,#02060d9c 65%,#02050bf7 96%);border-radius:inherit;box-shadow:inset 0 0 0 1px #effaff26}
-.shPoster.lit{transform:scale(1.05);box-shadow:0 0 0 .27vw #d2fff1,0 .22vw 1.37vw #93ffe34f}
+.shPoster.lit{transform:scale(1.05)}
 .shFallback{height:68%;justify-content:center;text-align:center;padding:1.2vw;font-size:1.85vw}
 .shLabel{position:absolute;z-index:1;bottom:1.15vw;left:1vw;width:14.5vw;line-height:1.42}
 .shName{font-weight:600;font-size:1.5vw}
@@ -47,14 +47,13 @@ body:not(.still) #shelf .shPoster.lit:before{animation-duration:.12s}
 @keyframes shEnter{from{transform:translateY(-.45vw);opacity:0}to{transform:none;opacity:1}}
 /* Avoid rasterizing the entire moving poster stack and blurring the title
    on every repeat. Glass and the full focus effect return once at rest. */
-#shelf.shRapid{--frosted:none}
 .shStage,.cinema{contain:layout paint}
 .shPoster,.findCard{contain:layout style}
 /* Keep hit testing, recycled card positions and the WebView fallback intact. */
 #shelf .shPoster[data-native-poster]{opacity:0}
+html[data-poster-grid="2"] #shelf .shTrack{opacity:0}
 #shelf.shRapid :is(.shTrack,.shPoster,.shProvider,.shTab){transition:none}
 #shelf.shRapid .shPoster.lit:before{display:none}
-#shelf.shRapid .shPoster.lit .shLabel{background:#12141d96}
 #shelf.shRapid .filmPreview img,#shelf.shRapid .shSkeletons{animation-play-state:paused}
 @media(prefers-reduced-motion:reduce){
  #shelf :is(.shTrack,.shPoster,.shProvider,.shTab){transition:none}

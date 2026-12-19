@@ -75,6 +75,7 @@
       focus.classList.add('lit')
       if(editing&&window.Lens)Lens.move(next)
     }
+    GridFocus.sync()
   }
   function filter(){
     const term=clean(query)
@@ -100,7 +101,7 @@
     setText(c==='Leeren'?'':c==='⌫'?query.slice(0,-1):query+(c==='Leertaste'?' ':c))
   }
   field.onclick=()=>{x=y=0;keys.hidden=false;index=matches.length?0:-1;paint()}
-  function key(k){
+  function key(k,target=null){
     if(!api.active)return
     if(k===66)k=23
     if(k===67)return setText(query.slice(0,-1))
@@ -119,7 +120,8 @@
     }else if(k===23){
       if(index<0)return field.onclick()
       return window.selectSetting(matches[index])
-    }else if(k===19)index=index<5?-1:index-5
+    }else if(target!==null)index=target
+    else if(k===19)index=index<5?-1:index-5
     else if(k===20){
       if(index===-1&&matches.length)index=0
       else if((Math.floor(index/5)+1)*5<matches.length)index=Math.min(index+5,matches.length-1)
@@ -146,5 +148,6 @@
     if(e.key==='Backspace')key(67)
     else type(e.key)
   },true)
-  const api=window.TVSettings={active:false,open,close,key,type}
+  const api=window.TVSettings={active:false,open,close,key,type,
+    grid:()=>keys.hidden&&index>=0?{kind:5,index,size:matches.length}:null}
 })()

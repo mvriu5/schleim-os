@@ -1,6 +1,9 @@
 ;(() => {
- // Embedded and synchronous so a first offline visit never waits on the network.
+ // Skip compilation on startup and on small lists handled by JavaScript.
  let wasm,words,values,capacity=0
+ function init(){
+ if(wasm!==undefined)return
+ wasm=null
  try{
   const raw=atob(window.rankingBytes)
   const binary=Uint8Array.from(raw,c=>c.charCodeAt(0))
@@ -17,11 +20,13 @@
   wasm=instance
  }catch(_){/* Older WebViews may disallow WebAssembly. */}
  delete window.rankingBytes
+ }
 
  function batch(items,votes){
   api.lastRun='js'
-  if(!wasm||items.length+votes.length>capacity||items.length<8||
-     votes.length<8||items.length*votes.length<1024)return null
+  if(items.length<8||votes.length<8||items.length*votes.length<1024)return null
+  init()
+  if(!wasm||items.length+votes.length>capacity)return null
   const genres=new Map(),types=new Map()
   function write(entry,index,value){
    const list=entry.genres||[],year=entry.year||0
@@ -120,7 +125,9 @@
   return value
  }
  function match(q){
-  if(!wasm||titles.length<64||titles.length>slots||q.length<4||q.length>queryLimit)return false
+  if(titles.length<64||titles.length>slots||q.length<4||q.length>queryLimit)return false
+  init()
+  if(!wasm)return false
   try{
    if(!encoded&&!encode())return false
    for(let i=0;i<q.length;i++)searchData[slots+i]=q.charCodeAt(i)
@@ -144,5 +151,5 @@
   if(!matches.length&&/[aou]e/.test(q))return search(items,q.replace(/([aou])e/g,'$1'),limit)
   return matches
  }
- const api=window.TitleRanking={backend:wasm?'wasm':'js',lastRun:'js',lastSearch:'js',batch,search}
+ const api=window.TitleRanking={get backend(){init();return wasm?'wasm':'js'},lastRun:'js',lastSearch:'js',batch,search}
 })()

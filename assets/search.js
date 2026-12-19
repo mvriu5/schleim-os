@@ -18,6 +18,13 @@
  function warmHome(items){
   releaseRow()
   if(window.allowPreload===false||window.configLite||items.length<=5||document.hidden)return
+  if(GridFocus.owns?.(2)&&window.Stick?.warmGrid){
+   warmDelay=setTimeout(()=>{
+    if(window.allowPreload&&!document.hidden&&!document.body.matches('.shelving,.searching,.apps,.open,.inSystem,.tvSettingsOpen,.fastNav')&&!Details.active)
+     Stick.warmGrid(items.slice(0,10).map(GridFocus.describe).join('\n'))
+   },850)
+   return
+  }
   const generation=warmGeneration
   const queue=items.slice(5,10).map(i=>i.poster).filter(u=>/^https:\/\/images\.justwatch\.com\/poster\//.test(u))
   function next(){
@@ -131,6 +138,7 @@
    if(!warming||urgent.length||!ahead.length||view.lite||window.configLite||window.allowPreload===false)return
    if(window.Details?.active||window.QuickMenu?.active||document.documentElement.classList.contains('orbiting'))return
    if(view.shelf&&document.body.classList.contains('searching'))return
+   if(view.shelf&&GridFocus.owns?.(2))return
    // No speculative I/O until the foreground queue has drained. One spare
    // slot remains available for an immediate focus change.
    while(ahead.length&&running<2)load(ahead.shift(),true)
@@ -153,7 +161,7 @@
   }
   function show(items,row,rows,parent,index=row*5){
    if(!items.length){if(view||live.size)clear();return}
-   const lite=!!window.configLite||window.allowPreload===false,col=index%5
+   const lite=!!window.configLite,col=index%5
    const same=view&&view.items===items
    if(same&&view.row===row&&view.rows===rows&&view.lite===lite&&!view.trimmed){
     if(view.col!==col){
@@ -285,14 +293,14 @@
  }
  function highlight(){
   const browsing=y===4&&!!items[selected]
-  if(browsing||root.classList.contains('browsing'))preview(browsing?items[selected]:null)
+  if(browsing||root.classList.contains('browsing'))preview(browsing?items[selected]:null,240)
   const line=browsing?Math.floor(selected/5):0
   root.classList.toggle('browsing',browsing)
   if(line!==lastRow){
    lastRow=line
    cards.style.transform='translate3d(0,-'+line*26.6+'vw,0)'
   }
-  if(items.length)posters.show(items,line,browsing?2:1,artAt,selected)
+  if(items.length&&(!browsing||!GridFocus.owns?.(3)))posters.show(items,line,browsing?2:1,artAt,selected)
   if(browsing){
    const item=items[selected]
    if(heading.textContent!==item.title)heading.textContent=item.title
@@ -300,6 +308,7 @@
    if(subtitle.textContent!==caption)subtitle.textContent=caption
   }
   const target=y===4?cards.children[selected]:keys.children[y].children[x]
+  GridFocus.sync()
   if(chosen===target)return
   if(chosen)chosen.classList.remove('chosen')
   chosen=target
@@ -463,21 +472,22 @@
    default:update(term+value)
   }
  }
- function key(k){
+ function key(k,target=null){
   if(!api.active)return
   if(k===66)k=23
   if(k===4){
    api.active=false;root.hidden=true;document.body.classList.remove('searching')
-   update('');resumeCinema();return
+   update('');resumeCinema();GridFocus.sync();return
   }
   if(k===67){type('',true);return}
   if(k===23){enter();return}
   if(y===4){
    if(k===85||k===126){Library.quick(items[selected]);return}
    if(k===82){Library.toggle(items[selected]);return}
-   if(k===19){if(selected<5){y=3;x=2;anchor=undefined}else selected-=5}
-   if(k===20&&(Math.floor(selected/5)+1)*5<items.length)selected=Math.min(selected+5,items.length-1)
-   if(k===21||k===22)selected=Math.max(0,Math.min(items.length-1,selected+(k===21?-1:1)))
+   if(target!==null)selected=target
+   else if(k===19){if(selected<5){y=3;x=2;anchor=undefined}else selected-=5}
+   else if(k===20&&(Math.floor(selected/5)+1)*5<items.length)selected=Math.min(selected+5,items.length-1)
+   else if(k===21||k===22)selected=Math.max(0,Math.min(items.length-1,selected+(k===21?-1:1)))
   }else if(k===21||k===22){
    const n=columns[y].length
    anchor=undefined
@@ -513,6 +523,7 @@
   }
  },true)
  function refresh(){items.forEach((item,i)=>Library.posterBadge(cards.children[i],item))}
- const api=window.SearchUI={open,key,setText,active:false,result,indexed,posterWindow,refresh,trim,warmHome,releaseRow,
+ const api=window.SearchUI={releaseWeb:()=>posters.clear(),open,key,setText,active:false,result,indexed,posterWindow,refresh,trim,warmHome,releaseRow,
+  grid:()=>y===4&&items[selected]?{kind:3,index:selected,size:items.length,items,data:i=>GridFocus.describe(items[i])}:null,
   current:()=>y===4?items[selected]:null,type,paint:highlight}
 })()

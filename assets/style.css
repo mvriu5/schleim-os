@@ -2,8 +2,8 @@
 html,body{height:100%;width:100%;overflow:hidden}
 body{margin:0;overflow:hidden;background:#060c18;color:white;font:1.55vw -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;user-select:none;letter-spacing:-.025em}
 #intro{position:absolute;top:0;left:0;width:100%;height:100%}
-header,button,footer,.bar,.tile,.row,#intro{display:flex;align-items:center}
-header,button,main,footer,section{position:absolute;left:5.5vw}
+header,button,.tile,.row,#intro{display:flex;align-items:center}
+header,button,main,section{position:absolute;left:5.5vw}
 header{top:2.68vw}
 header img{width:4.15vw}.yes{color:#90ffdc}
 button{left:auto;right:5.5vw;top:5.5vh;background:var(--milk);color:white;border:1px solid #ffffff47;box-shadow:inset 0 1px #ffffff30,0 .3vw 1.3vw #06172220;border-radius:4vw;font:inherit;font-size:1.32vw;font-weight:500;letter-spacing:-.018em;padding:.84vw 1.45vw;cursor:pointer}
@@ -16,25 +16,20 @@ button.focus{transform:scale(1.055);background:white;color:#0a1c2a}
 main{top:17.2vh}
 #clock{font-family:"Segoe UI Light",sans-serif-light,"Segoe UI",sans-serif;font-size:8.7vw;line-height:1.03;letter-spacing:-.49vw;font-weight:300;font-variant-numeric:tabular-nums;margin-left:-.39vw}
 #date{margin:.65vw 0 0 .1vw;color:#e3f0ff;font-size:1.87vw;font-weight:400}
-section{top:45.7vh;width:89vw}
-section:before{content:'';position:absolute;z-index:-1;top:-1.22vw;bottom:.13vw;left:-1.6vw;right:-1.6vw;border:1px solid #ffffff1e;border-radius:2.55vw;background:var(--milk);box-shadow:var(--shine);backdrop-filter:var(--frosted)}
-section{z-index:0}
-.bar{font-size:1.94vw;font-weight:600;letter-spacing:-.04em;justify-content:space-between;line-height:2.25vw}
-small,footer,p{color:#bdcbde;font-weight:400;font-size:1.25vw;letter-spacing:-.01em}
-small{font-variant-numeric:tabular-nums}
+section{top:49.7vh;width:89vw;z-index:0}
+section:before{content:'';position:absolute;z-index:-1;inset:-.3vw -1.6vw;border:1px solid #ffffff1e;border-radius:2.55vw;background:var(--milk);box-shadow:var(--shine);backdrop-filter:var(--frosted)}
+small,p{color:#bdcbde;font-weight:400;font-size:1.25vw;letter-spacing:-.01em}
 #window{overflow:hidden;padding:1.3vw 1.45vw;margin:0 -1.45vw;height:22.72vw}
 #grid{display:flex;flex-wrap:wrap;transition:transform 120ms cubic-bezier(.22,.75,.22,1);margin-right:-1.35vw}
 .tile{width:16.72vw;height:9.4vw;margin:0 1.34vw 1.34vw 0;background:var(--milk);border-radius:1.54vw;justify-content:center;flex-direction:column;position:relative;cursor:pointer;box-shadow:inset 0 0 0 1px #ffffff20}
 .tile img{height:5vw;border-radius:1vw;margin-bottom:.53vw}
-.tile span,#status,.row span:first-child{max-width:92%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:1.36vw}
+.tile span,.row span:first-child{max-width:92%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:1.36vw}
 .tile,button{transition:transform 110ms cubic-bezier(.16,.76,.26,1)}
 .fastNav #grid,.fastNav .tile{transition:none}
 .fastNav .tile.focus:after{display:none}
-.tile.focus{transform:scale(1.073);box-shadow:0 0 0 .16vw #0c1929,0 0 0 .355vw #edfffa,0 .17vw 1vw .1vw #62ffdc6b}
+.tile.focus{transform:scale(1.073)}
 .tile.focus:after{content:'';position:absolute;top:0;left:0;right:0;bottom:0;border-radius:inherit;background:linear-gradient(155deg,#fff3,transparent 58%);pointer-events:none}
-footer{bottom:4.1vh;width:89vw}footer span{margin-right:1.85vw}
 b{display:inline-block;text-align:center;min-width:2.28vw;color:white;background:#e4ecfb24;padding:.14vw .47vw;border-radius:.54vw;margin-right:.35vw;font-size:1.04vw;font-weight:600}
-#status{margin-left:auto;margin-right:0;max-width:48vw;color:#f5fbff;font-weight:500}
 /* Keep the sheet and its shadow within TV overscan margins on all sides. */
 aside{position:absolute;z-index:3;right:5.5vw;top:6vh;bottom:6vh;width:44vw;border-radius:2.55vw;
  display:flex;flex-direction:column;padding:2.22vw 2.45vw;transform:translateX(118%);

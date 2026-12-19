@@ -2,7 +2,37 @@ package de.schleimos.tv;
 
 /** Five-column app and poster grids. The top edge belongs to the WebView tabs. */
 final class GridNavigation {
-    static final int APPS=1, POSTERS=2, COLUMNS=5;
+    static final int APPS=1, POSTERS=2, SEARCH=3, RELATED=4, SETTINGS=5, COLUMNS=5;
+
+    static int first(int kind,int index,int count){
+        if(kind==RELATED)return Math.max(0,Math.min(index-2,count-5));
+        if(kind==APPS)return Math.max(0,index/5-1)*5;
+        return index-index%5;
+    }
+
+    static int next(int kind,int index,int count,int key){
+        if(kind==RELATED){
+            if(key==19)return -1;
+            if(key==20)return index;
+        }
+        return next(index,count,key);
+    }
+
+    static int relativeRow(int index,int first){
+        // Divide before subtracting. A negative partial row truncates to zero.
+        return index/COLUMNS-first/COLUMNS;
+    }
+
+    static int[] order(int start,int length,int top,int selected,int visible,boolean reverse){
+        int[] order=new int[length];
+        int n=0,end=start+length;
+        if(selected>=top&&selected<Math.min(end,top+visible))order[n++]=selected;
+        for(int i=top;i<Math.min(end,top+visible);i++)if(i!=selected)order[n++]=i;
+        if(reverse)for(int i=top-1;i>=start;i--)order[n++]=i;
+        for(int i=top+visible;i<end;i++)order[n++]=i;
+        if(!reverse)for(int i=top-1;i>=start;i--)order[n++]=i;
+        return order;
+    }
 
     static int next(int index,int count,int key) {
         switch(key) {
