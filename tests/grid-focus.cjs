@@ -14,12 +14,15 @@ const path=require('node:path')
    // The Fire TV WebView can report innerWidth larger than the grid layout.
    Object.defineProperty(window,'innerWidth',{value:1920})
    window.framesSent=[]
+   window.rows=[]
    const data=Array.from({length:53},(_,i)=>({id:'i'+i,name:'App '+i,title:'Film '+i,offers:[]}))
    window.Stick={
     read:()=>'{"motion":false,"sound":false,"clicks":false}',save(){},
     apps:()=>JSON.stringify(data),readLibrary:()=>'{}',
     browse:(tab,providers,id)=>setTimeout(()=>Library.result(id,JSON.stringify(data)),1),
-    gridFocus:(...args)=>framesSent.push(args)
+    gridFocus:(...args)=>framesSent.push(args),
+    nativePosters:()=>true,
+    posterRow:(id,first,json)=>rows.push({id,first,data:JSON.parse(json)})
    }
   })
   await page.goto(pathToFileURL(path.resolve('assets/index.html')).href)
@@ -46,6 +49,25 @@ const path=require('node:path')
   await press(4,4,20)
   await page.locator('.shPoster.lit').waitFor()
   await check(2,0)
+  assert.equal(await page.evaluate(()=>rows.length),1)
+  assert.equal(await page.evaluate(()=>rows[0].data[0][1]),'Film 0')
+  const native=page.locator('[data-native-poster]')
+  assert.equal(await native.count(),0)
+  await page.evaluate(()=>GridFocus.ready(rows[0].id))
+  assert.equal(await native.count(),5)
+  await press(22,21)
+  assert.equal(await page.evaluate(()=>rows.length),1)
+  await press(20)
+  await page.waitForFunction(()=>rows.at(-1).first===5)
+  await page.evaluate(()=>GridFocus.ready(rows[0].id))
+  assert.equal(await native.count(),0)
+  await page.evaluate(()=>GridFocus.ready(rows.at(-1).id))
+  assert.equal(await native.count(),5)
+  await page.evaluate(()=>GridFocus.renderer(false))
+  assert.equal(await native.count(),0)
+  await press(19)
+  await page.waitForFunction(()=>Shelf.current()?.id==='i0')
+  await page.evaluate(()=>GridFocus.renderer(true))
   await page.evaluate(()=>{
    const before=framesSent.length
    for(let i=0;i<50;i++)key(22,true,2,i,i+1,53)
@@ -54,8 +76,10 @@ const path=require('node:path')
   })
   assert.equal(await page.evaluate(()=>Details.current().id),'i50')
   assert.equal(await grid(),0)
+  assert.equal(await native.count(),0)
   await press(4)
   await check(2,50)
+  assert.equal(await page.evaluate(()=>rows.at(-1).data.length),3)
   await press(104)
   assert.equal(await grid(),0)
   await press(4)

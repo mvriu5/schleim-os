@@ -1,5 +1,21 @@
 # SchleimOS auf dem Fire TV Stick der 3. Generation
 
+## Vergleich der Posteranzeige mit 4.3.0
+
+Auf demselben Stick lief der unten beschriebene Test mit 24 Richtungstasten dreimal je Variante. Die Reihenfolge wechselte zwischen WebView → Android Views → OpenGL ES, Android Views → OpenGL ES → WebView und OpenGL ES → WebView → Android Views. Die Varianten liefen im selben Prozess mit gemeinsamem Bildcache. Die Messung betrifft die Navigation in der geöffneten Mediathek.
+
+| Aktive Reihe | Median je Lauf in ms | Median gesamt | 95. Perzentil | Bilder unter 50 ms |
+|---|---|---:|---:|---:|
+| WebView | 57,9 / 64,2 / 54,4 | 57,9 ms | 157,8 ms | 22 von 65 |
+| Android Views mit Canvas | 43,9 / 36,9 / 43,2 | 40,7 ms | 129,5 ms | 44 von 66 |
+| OpenGL ES 2.0 | 38,1 / 46,6 / 45,5 | 46,6 ms | 126,7 ms | 33 von 63 |
+
+Die Tabelle verwendet `FrameCompleted` des Android-Bildes mit dem Fokusrahmen. Die gemeinsame Auswertung zählt die einzelnen zugeordneten Bilder aller drei Läufe. Der Median mit Android Views lag rund 30 Prozent unter dem WebView-Wert. Android Views hatte auch den größten Anteil unter 50 ms und ist deshalb der Standard für die aktive Reihe. 44 von 66 Bildern entsprechen 67 Prozent. Das Ziel von 95 Prozent bleibt offen.
+
+Bei allen Varianten zeichnet Android den Fokus. Die native Reihe nutzt vorgerechnete Karten mit 320 × 480 Pixeln und einem Cache für zwölf Karten. OpenGL ES hält fünf Texturen vor und zeichnet eine Lichtreflexion auf die Beschriftung. Die WebView bleibt während des Ladens und bei fehlenden Bildern als Ersatz verfügbar. Die Messung erfasst weder die Fertigstellung einer separaten GL-Textur noch den Zeitpunkt, zu dem alle neuen Filmdaten auf dem Fernseher zu sehen sind.
+
+Zur Wiederholung in der Mediathek das zweite Poster der ersten Reihe auswählen. Mit `am start -n de.schleimos.tv/.Home --ez measureFocus true --es posterRenderer view` die Android-Variante aktivieren. Für die anderen Varianten `web` oder `gl` einsetzen. Nach drei Sekunden die Tastenfolge aus dem Abschnitt zu 4.2 ausführen und die Zeitstempel wie dort beschrieben auswerten. Zum Abschluss mit `--ez measureFocus false --es posterRenderer view` zurückschalten. Die Renderer-Auswahl gilt nur für die laufende Activity.
+
 ## Nativer Fokus mit 4.2.0
 
 Auf dem Stick liefen drei Folgen mit je 24 Richtungstasten in der Mediathek. Der Startpunkt war das zweite Poster der ersten Reihe. Pro Lauf gingen zweimal → → ← ← ↓ ↓ → ← ↑ ↑ und abschließend → → ← ← über `adb shell input keyevent` an die App. Das ist ein Test schneller Einzeltasten. Die Wiederholrate einer gehaltenen physischen Taste kann abweichen.

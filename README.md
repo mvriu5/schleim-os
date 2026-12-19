@@ -27,11 +27,17 @@ Wähle unter **Einstellungen → SchleimOS → Meine Dienste** deine Anbieter. O
 
 [Handy als Fernbedienung](Anleitung.md#handy-als-fernbedienung) · [Bluetooth und Controller](Anleitung.md#bluetooth-und-eingabe) · [Bildschirm spiegeln](Anleitung.md#bildschirm-spiegeln) · [Weltraumszenen](Weltraum/Alle.mp4)
 
+## Filmreihen mit 4.3
+
+Wenn du durch die Mediathek blätterst, zeichnet Android die ausgewählte Reihe mit bis zu fünf Postern. Während die Bilder laden, bleibt die bisherige WebView-Reihe sichtbar. Fehlt ein Poster, übernimmt die WebView weiterhin die ganze Reihe. Die Filmvorschau und der Auswahlrahmen bleiben unabhängig davon.
+
+Im [Vergleich auf dem Fire TV Stick](Messung.md) brauchte Android Views im Median 40,7 ms bis zum fertigen Bild. Bei der WebView waren es 57,9 ms. Einzelne Bilder brauchen weiterhin deutlich länger.
+
 ## Navigation mit 4.2
 
 In der App-Übersicht und den Filmreihen der Mediathek berechnet Android die nächste Auswahl und zeichnet den Rahmen. Hältst du eine Richtung gedrückt, erhöht sich das Tempo nach 0,7 und 1,4 Sekunden, sofern die Fernbedienung entsprechend schnell Tastensignale sendet. Einzelne Tastendrücke bleiben ungefiltert. Bei ausgeschalteten Animationen bleibt der Rahmen ruhig.
 
-Titel, Poster, Menüs und Dialoge zeichnet weiterhin die WebView. Bei schnellen Bewegungen kann die Bildausgabe hinter der Auswahl zurückbleiben. Die [Messungen auf dem Stick](Messung.md) unterscheiden zwischen dem Zeichnen des Rahmens und dem vollständigen Bild.
+Die WebView zeichnet weiterhin Menüs, Dialoge und die angeschnittene nächste Reihe. Bei schnellen Bewegungen kann die Bildausgabe hinter der Auswahl zurückbleiben.
 
 ## Start und Rückkehr mit 4.1
 

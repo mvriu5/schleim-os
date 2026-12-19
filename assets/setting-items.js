@@ -48,7 +48,7 @@
     detail('Modell',info.model,'Modellkennung des Fire TV.'),
     detail('System-Build',info.build,'Kennung der installierten Systemsoftware.'),
     detail('Android-Basis',info.android,'Android-Version und API-Level des Sticks.'),
-    detail('SchleimOS',info.version||'4.2.0','Version der installierten Oberfläche.'),
+    detail('SchleimOS',info.version||'4.3.0','Version der installierten Oberfläche.'),
     detail('Bildschirm',info.display,'Aktuelle Auflösung und Bildwiederholrate.','eye'),
     refresh())
    case 'storage':return page('Speicher',

@@ -50,6 +50,8 @@ body:not(.still) #shelf .shPoster.lit:before{animation-duration:.12s}
 #shelf.shRapid{--frosted:none}
 .shStage,.cinema{contain:layout paint}
 .shPoster,.findCard{contain:layout style}
+/* Keep hit testing, recycled card positions and the WebView fallback intact. */
+#shelf .shPoster[data-native-poster]{opacity:0}
 #shelf.shRapid :is(.shTrack,.shPoster,.shProvider,.shTab){transition:none}
 #shelf.shRapid .shPoster.lit:before{display:none}
 #shelf.shRapid .shPoster.lit .shLabel{background:#12141d96}

@@ -19,23 +19,27 @@ final class GridFocus extends View {
     private final Runnable settle=()->{rapid=false;invalidate();};
     boolean measure;
 
-    GridFocus(Context context) {
+    private final PosterRow posters;
+    GridFocus(Context context,PosterRow posters) {
         super(context);
+        this.posters=posters;
         stroke.setStyle(Paint.Style.STROKE);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
 
     void bind(int grid,int selected,int size,boolean motion,float x,float y,float w,float h,
               float stepX,float stepY,float corner) {
-        clear();
+        if(grid!=GridNavigation.POSTERS||kind!=grid)clear();
         if((grid!=GridNavigation.APPS&&grid!=GridNavigation.POSTERS)||
            selected<0||selected>=size||!(w>0&&h>0))return;
         kind=grid;index=selected;count=size;animate=motion;
         left=x;top=y;width=w;height=h;dx=stepX;dy=stepY;radius=corner;
+        if(grid==GridNavigation.POSTERS&&posters.enabled())posters.bind(index,x,y,w,h,dx);
         invalidate();
     }
 
     void clear(){
+        if(kind==GridNavigation.POSTERS)posters.reset();
         if(kind!=0)invalidate();
         kind=0;
         removeCallbacks(settle);
@@ -51,6 +55,7 @@ final class GridFocus extends View {
         if(next!=from){
             index=next;
             if(measure)received=System.nanoTime();
+            if(kind==GridNavigation.POSTERS&&posters.enabled())posters.select(next);
             long now=SystemClock.uptimeMillis();
             rapid=animate&&now-lastMove<190;
             lastMove=now;

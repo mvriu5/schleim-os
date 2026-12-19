@@ -26,6 +26,15 @@ import org.json.*;
 public class Home extends Activity {
     private WebView screen;
     private GridFocus focus;
+    private PosterRow posters;
+    private static final String DEFAULT_RENDERER="view";
+    private volatile boolean nativePosters;
+    private void renderer(Intent intent){
+        String mode=intent.getStringExtra("posterRenderer");
+        posters.mode(mode==null?DEFAULT_RENDERER:mode);
+        nativePosters=posters.enabled();
+        if(ready)screen.evaluateJavascript("GridFocus.renderer("+nativePosters+")",null);
+    }
     // Publish complete scans atomically. App launches and offer lookup never wait on PackageManager.
     private volatile Map<String,Intent> targets = Collections.emptyMap();
     private boolean ready, resumed;
@@ -106,7 +115,11 @@ public class Home extends Activity {
         media=new MediaCache(getCacheDir());
         readOptions(getPreferences(0).getString("config","{}"));
         player=new TrailerPreview(this);
-        focus=new GridFocus(this);
+        posters=new PosterRow(this,media,id->{
+            if(ready&&resumed&&!isDestroyed())screen.evaluateJavascript("GridFocus.ready("+id+")",null);
+        });
+        renderer(getIntent());
+        focus=new GridFocus(this,posters);
         focus.measure=getIntent().getBooleanExtra("measureFocus",false);
         controls=new Controls(focus::active,(code,text)->{
             if(!ready||!resumed)return;
@@ -162,6 +175,7 @@ public class Home extends Activity {
         });
         android.widget.FrameLayout surface=new android.widget.FrameLayout(this);
         surface.addView(screen);
+        surface.addView(posters);
         surface.addView(focus);
         setContentView(surface);
         screen.loadUrl("file:///android_asset/index.html");
@@ -197,6 +211,12 @@ public class Home extends Activity {
         runOnUiThread(()->{if(resumed&&ready&&!isDestroyed())screen.evaluateJavascript(script,null);});
     }
     public class Bridge {
+        @JavascriptInterface public boolean nativePosters(){return nativePosters;}
+        @JavascriptInterface public void posterRow(int id,int first,String data){
+            runOnUiThread(()->{
+                if(resumed&&!hdmiLost&&!isDestroyed()&&nativePosters)posters.load(id,first,data,lite);
+            });
+        }
         @JavascriptInterface public void gridFocus(int grid,int selected,int count,boolean motion,
                 float x,float y,float width,float height,float dx,float dy,float radius){
             runOnUiThread(()->{
@@ -263,6 +283,7 @@ public class Home extends Activity {
                 boolean paired=remote!=null&&new JSONObject(remote.control("status")).optBoolean("paired");
                 if("clear".equals(action)){
                     media.clear();
+                    runOnUiThread(posters::trim);
                     js("Library.trim()");
                 }
                 if(!"export".equals(action)||paired)backups.control(action);
@@ -490,6 +511,7 @@ public class Home extends Activity {
     }
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if(intent.hasExtra("posterRenderer"))renderer(intent);
         focus.measure=intent.getBooleanExtra("measureFocus",false);
         if(ready && Intent.ACTION_MAIN.equals(intent.getAction()) && intent.hasCategory(Intent.CATEGORY_HOME)){
             HomeReturn.arrived();
@@ -535,12 +557,14 @@ public class Home extends Activity {
     }
     @Override public void onTrimMemory(int level){
         super.onTrimMemory(level);
+        if(posters!=null&&level>=TRIM_MEMORY_RUNNING_LOW)posters.trim();
         if(media!=null)media.trimMemory(level);
         if(ready && level>=TRIM_MEMORY_RUNNING_LOW)
             screen.evaluateJavascript(level>=TRIM_MEMORY_BACKGROUND||level==TRIM_MEMORY_RUNNING_CRITICAL?
                 "Library.trim()":"SearchUI.trim();Details.trim()",null);
     }
     @Override protected void onDestroy() {
+        posters.destroy();
         getSystemService(AudioManager.class).unregisterAudioDeviceCallback(display);
         if(remote!=null)remote.control("stop");
         screen.removeCallbacks(refreshPackages);

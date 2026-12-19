@@ -396,7 +396,7 @@
   open(saved.category,saved.browse)
  }
  function grid(){
-  if(browse&&!services()&&items[index])return {kind:2,index,size:items.length}
+  if(browse&&!services()&&items[index])return {kind:2,index,size:items.length,items,cardAt}
  }
  const api=window.Shelf={active:false,open,close,key,refresh,current:()=>browse&&!services()?items[index]:null,paint,anchor,restore,grid}
 })()

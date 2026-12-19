@@ -5,6 +5,39 @@ const GridFocus=(()=>{
  if(!bridge?.gridFocus)return {sync(){},accept(){return false}}
  const root=document.documentElement
  let grid=0,selected=-1,count=0,geometry
+ let row,serial=0,nativeRows=false
+ function release(){
+  if(!row)return
+  for(const card of row.cards)card.removeAttribute('data-native-poster')
+  row=null
+ }
+ function ready(id){
+  if(row?.id!==id)return
+  for(const card of row.cards)card.setAttribute('data-native-poster','')
+ }
+ function publish(state){
+  if(!nativeRows||state.kind!==2){release();return}
+  const first=state.index-state.index%5
+  if(row&&row.items===state.items&&row.first===first)return
+  release()
+  const entries=state.items.slice(first,first+5)
+  const cards=entries.map((_,i)=>state.cardAt(first+i))
+  // A repeat may advance the logical cursor before the next animation frame
+  // recycles the corresponding DOM cards. paint() will publish that row.
+  if(cards.some(card=>!card))return
+  const data=entries.map((item,i)=>{
+   const card=cards[i]
+   return [item.poster||'',item.title||'',card.querySelector('.shDetail').textContent,
+    card.querySelector('.shService').textContent,Library.saved(item),Library.seen(item)]
+  })
+  row={first,items:state.items,cards,id:++serial}
+  bridge.posterRow(serial,first,JSON.stringify(data))
+ }
+ function renderer(enabled){
+  release()
+  nativeRows=enabled
+  rebind()
+ }
  function current(){
   if(document.hidden||root.matches('.orbiting,.tvPaused')||edit||Safety.active||
      Pairing.active||QuickMenu.active||TVSettings.active||SystemPanels.active||
@@ -34,6 +67,7 @@ const GridFocus=(()=>{
   const state=current()
   if(!state){
    if(grid){
+    release()
     grid=0;geometry=null
     root.removeAttribute('data-native-grid')
     bridge.gridFocus(0,0,0,false,0,0,0,0,0,0,0)
@@ -41,12 +75,16 @@ const GridFocus=(()=>{
    return
   }
   const {kind,index,size}=state
-  if(grid===kind&&selected===index&&count===size&&geometry)return
+  if(grid===kind&&selected===index&&count===size&&geometry){
+   if(nativeRows)publish(state)
+   return
+  }
   if(grid!==kind||!geometry)geometry=measure(kind)
   if(!geometry)return
   grid=kind;selected=index;count=size
   root.dataset.nativeGrid=String(kind)
   bridge.gridFocus(kind,index,size,config.motion&&!SceneMotion.reduced.matches,...geometry)
+  publish(state)
  }
  function accept(kind,from,to,size){
   if(!kind)return false
@@ -61,9 +99,10 @@ const GridFocus=(()=>{
  }
  const rebind=()=>{geometry=null;sync()}
  function start(){
+  nativeRows=!!bridge.nativePosters?.()
   SceneMotion.watch(sync)
   window.addEventListener('resize',rebind)
   SceneMotion.reduced.addListener(rebind)
  }
- return {sync,accept,rebind,start}
+ return {sync,accept,rebind,start,ready,renderer}
 })()
