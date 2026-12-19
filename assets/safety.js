@@ -229,7 +229,8 @@
   })
   metrics(data)
   const engine=window.TitleRanking?.backend==='wasm'?'Rust und JavaScript':'JavaScript'
-  node(panel,'note','SchleimOS berechnet Empfehlungen lokal mit '+engine+'. JustWatch liefert den Katalog und die Bilder und erhält deine Suchbegriffe. Trailer können Cinemeta und YouTube aufrufen. Streaming-Apps und Fire OS verwalten ihre Daten selbst.')
+  const index=data.indexEngine?' Lokaler Suchindex mit SQLite und '+data.indexEngine+'.':''
+  node(panel,'note','Empfehlungen entstehen lokal mit '+engine+'.'+index+' JustWatch liefert Katalog und Bilder und erhält deine Suchbegriffe. Trailer können Cinemeta und YouTube aufrufen. Streaming-Apps und Fire OS verwalten ihre Daten selbst.')
   buttons([['Zurück',close],['Cache leeren',()=>{
    phase='clearing'
    show('Cache leeren?','SchleimOS muss zwischengespeicherte Daten bei Bedarf neu laden.')

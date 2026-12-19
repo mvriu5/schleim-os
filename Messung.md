@@ -1,5 +1,22 @@
 # SchleimOS auf dem Fire TV Stick der 3. Generation
 
+## Lokaler Suchindex mit 4.4.0
+
+Auf dem Stick mit Fire OS 7 und 32-Bit-ARM nutzte die installierte App SQLite FTS4 und die native Rust-Bibliothek. Eine separate Test-App ohne Netzwerkfreigabe verglich dieselbe Bibliothek mit Java anhand von 120 künstlichen Titeln in vier Kategorien. Für jede Variante liefen acht Aufwärmrunden und 31 Messungen in wechselnder Reihenfolge. Die Tabelle zeigt Mediane. Die Rust-Zeit enthält das Packen der Titel und den JNI-Aufruf.
+
+| Test | Java | Rust über JNI |
+|---|---:|---:|
+| Einzelwort „planet“, nur Bewertung | 0,091 ms | 0,076 ms |
+| Einzelwort mit SQLite und Ausgabe | 5,561 ms | 5,541 ms |
+| Titel und Genre „planet dra“, nur Bewertung | 0,460 ms | 0,155 ms |
+| Titel und Genre mit SQLite und Ausgabe | 6,338 ms | 5,897 ms |
+
+Die kombinierte Suche benötigte mit Rust rund 7 Prozent weniger Zeit einschließlich der Datenbankabfrage und der Bereitstellung von fünf Treffern. Beim Einzelwort war der Unterschied gering. Die Messung endet vor der Übergabe an die WebView. Eingabeverzögerung, Darstellung und JustWatch sind darin nicht enthalten.
+
+Die Tests prüften auch identische Reihenfolgen, Umlaute und ß, erneutes Öffnen der Datenbank, geänderte und entfernte Titel, verspätete Aktualisierungen, Anbieterfilter, doppelte Titel, Ablauf nach 72 Stunden und das Leeren des Caches. Der Index hält bis zu 16 Kombinationen aus Kategorie und Anbieterfilter. Jede Kategorie enthält bis zu 30 Einträge. Nur geänderte Datensätze erhalten neue Indexeinträge. Das Limit der SQLite-Datenbank beträgt 8 MiB.
+
+Mit `./build.ps1 -CatalogTest` entsteht die separate Datei `out/CatalogTest.apk`. Für die Wiederholung auf einem Entwicklungsgerät die Test-App installieren, mit `am start -n de.schleimos.indexcheck/de.schleimos.tv.CatalogTest` starten und in Logcat nach `SchleimIndexTest` filtern. Die App beendet sich selbst. Sie verwendet einen eigenen Cache und kann danach entfernt werden. Die 64-Bit-ARM-Bibliothek wurde mitgebaut, auf diesem Stick lief ausschließlich die 32-Bit-Variante.
+
 ## Vergleich der Posteranzeige mit 4.3.0
 
 Auf demselben Stick lief der unten beschriebene Test mit 24 Richtungstasten dreimal je Variante. Die Reihenfolge wechselte zwischen WebView → Android Views → OpenGL ES, Android Views → OpenGL ES → WebView und OpenGL ES → WebView → Android Views. Die Varianten liefen im selben Prozess mit gemeinsamem Bildcache. Die Messung betrifft die Navigation in der geöffneten Mediathek.

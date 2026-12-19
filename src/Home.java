@@ -58,6 +58,10 @@ public class Home extends Activity {
         return threads;
     }
     private final ExecutorService browsePool=workers(4), searchPool=workers(2), trailerPool=workers(2);
+    private final ExecutorService indexPool=workers(1);
+    private CatalogIndex index;
+    private volatile String indexEngine="";
+    private final java.util.concurrent.atomic.AtomicInteger queryVersion=new java.util.concurrent.atomic.AtomicInteger();
     private static final java.util.regex.Pattern VIDEO_ID=java.util.regex.Pattern.compile("[A-Za-z0-9_-]{11}");
     private final AtomicReference<Catalog.Search> search=new AtomicReference<>();
     private volatile int trailerRequest;
@@ -113,6 +117,7 @@ public class Home extends Activity {
         Bridge bridge=new Bridge();
         bridge.scheduleScan();
         media=new MediaCache(getCacheDir());
+        index=new CatalogIndex(getCacheDir());
         readOptions(getPreferences(0).getString("config","{}"));
         player=new TrailerPreview(this);
         posters=new PosterRow(this,media,id->{
@@ -283,11 +288,13 @@ public class Home extends Activity {
                 boolean paired=remote!=null&&new JSONObject(remote.control("status")).optBoolean("paired");
                 if("clear".equals(action)){
                     media.clear();
+                    queryVersion.incrementAndGet();
+                    indexPool.execute(index::clear);
                     runOnUiThread(posters::trim);
                     js("Library.trim()");
                 }
                 if(!"export".equals(action)||paired)backups.control(action);
-                JSONObject stats=new JSONObject(media.stats()), backup=backups.status();
+                JSONObject stats=new JSONObject(media.stats()).put("indexEngine",indexEngine), backup=backups.status();
                 for(String k:new String[]{"state","code","error"})stats.put(k,backup.optString(k));
                 return stats.put("lite",lite).put("paired",paired).put("searches",searches).put("trailers",trailers).toString();
             }catch(Exception e){return "{\"state\":\"error\",\"error\":\"Status nicht verfügbar\"}";}
@@ -323,11 +330,36 @@ public class Home extends Activity {
         @JavascriptInterface public String readLibrary(){return getPreferences(0).getString("library","{}");}
         @JavascriptInterface public void saveLibrary(String json){getPreferences(0).edit().putString("library",json).apply();}
         @JavascriptInterface public void cancelSearch(){
+            queryVersion.incrementAndGet();
+            cancelOnline();
+        }
+        private void cancelOnline(){
             Catalog.Search old=search.getAndSet(null);
             if(old!=null)old.cancel(trailerPool);
         }
+        private String[] parseFilters(String filters)throws JSONException{
+            JSONArray selected=new JSONArray(filters);
+            String[] codes=new String[selected.length()];
+            for(int i=0;i<codes.length;i++)codes[i]=selected.getString(i);
+            return codes;
+        }
+        @JavascriptInterface public void localTitles(String term,String filters,int id){
+            if(term==null||term.length()<2||term.length()>64||filters==null||filters.length()>512)return;
+            int version=queryVersion.incrementAndGet();
+            indexPool.execute(()->{
+                if(version!=queryVersion.get())return;
+                try{
+                    String data=index.find(CatalogIndex.scope(parseFilters(filters)),term,true);
+                    if("[]".equals(data))return;
+                    String script="SearchUI.indexed("+id+","+JSONObject.quote(filters)+","+JSONObject.quote(data)+")";
+                    runOnUiThread(()->{
+                        if(!isDestroyed()&&ready&&version==queryVersion.get())screen.evaluateJavascript(script,null);
+                    });
+                }catch(Exception unavailable){android.util.Log.w("SchleimCatalog","Local search unavailable");}
+            });
+        }
         @JavascriptInterface public void search(String term,int id) {
-            cancelSearch();
+            cancelOnline();
             if(term==null||term.trim().length()<2||term.length()>128)return;
             Catalog.Search job=new Catalog.Search();
             search.set(job);
@@ -345,9 +377,7 @@ public class Home extends Activity {
             browsePool.execute(()->{
                 boolean provisional=false;
                 try {
-                    JSONArray selected=new JSONArray(filters);
-                    String[] codes=new String[selected.length()];
-                    for(int i=0;i<codes.length;i++)codes[i]=selected.getString(i);
+                    String[] codes=parseFilters(filters);
                     String data=media.getCatalog(category,codes,lite?3600000:900000);
                     if(data==null){
                         String previous=media.getCatalog(category,codes,72*3600000L);
@@ -359,6 +389,19 @@ public class Home extends Activity {
                         media.putCatalog(category,codes,data,version);
                     } else data=upgrade(data);
                     deliver("Library",id,data,false,null);
+                    final String batch=data;
+                    final long stamp=media.catalogStamp(category,codes);
+                    if(stamp>0&&!indexPool.isShutdown())indexPool.execute(()->{
+                        if(version!=media.catalogVersion())return;
+                        try{
+                            index.update(CatalogIndex.scope(codes),category,batch,stamp);
+                            if(indexEngine.isEmpty()){
+                                indexEngine=CatalogRank.available()?"Rust":"Java";
+                                android.util.Log.i("SchleimCatalog","SQLite FTS4 ready, ranking="+indexEngine);
+                            }
+                        }
+                        catch(Exception unavailable){android.util.Log.w("SchleimCatalog","Index update unavailable");}
+                    });
                 } catch(Exception e){
                     deliver("Library",id,ERROR,false,null);
                     if(provisional&&"popular".equals(category))js("Safety.notice('Offline · Gespeicherter Katalog')");
@@ -570,6 +613,9 @@ public class Home extends Activity {
         screen.removeCallbacks(refreshPackages);
         controls.pause();invalidatePreview();backups.control("cancel");
         search.set(null);
+        queryVersion.incrementAndGet();
+        indexPool.execute(index::close);
+        indexPool.shutdown();
         browsePool.shutdownNow();searchPool.shutdownNow();trailerPool.shutdownNow();
         unregisterReceiver(changes);screen.destroy();sounds.release();super.onDestroy();
     }

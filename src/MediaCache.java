@@ -116,6 +116,10 @@ final class MediaCache {
         return new String(raw,java.nio.charset.StandardCharsets.UTF_8);
     }
     long catalogVersion(){return catalogs.generation;}
+    long catalogStamp(String category,String[] providers){
+        String key=listKey(category,providers);
+        return key==null?0:new File(catalogs.dir,key).lastModified();
+    }
     void putCatalog(String category,String[] providers,String json){
         putCatalog(category,providers,json,catalogVersion());
     }

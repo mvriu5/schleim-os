@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="de.schleimos.indexcheck">
+ <uses-sdk android:minSdkVersion="25" android:targetSdkVersion="28"/>
+ <application android:allowBackup="false" android:label="SchleimOS Index Test">
+  <activity android:name="de.schleimos.tv.CatalogTest" android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay"/>
+ </application>
+</manifest>

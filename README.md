@@ -27,6 +27,12 @@ Wähle unter **Einstellungen → SchleimOS → Meine Dienste** deine Anbieter. O
 
 [Handy als Fernbedienung](Anleitung.md#handy-als-fernbedienung) · [Bluetooth und Controller](Anleitung.md#bluetooth-und-eingabe) · [Bildschirm spiegeln](Anleitung.md#bildschirm-spiegeln) · [Weltraumszenen](Weltraum/Alle.mp4)
 
+## Lokale Suche mit 4.4
+
+SchleimOS durchsucht auch die zuletzt geladenen Kategorien der aktuellen Anbieterauswahl. Du kannst Titel und Genre kombinieren, etwa „Tulsa Drama“. Die Merkliste und bereits geladene Titel liefern die ersten Vorschläge. Der lokale Index ergänzt sie auf bis zu fünf Treffer. Danach folgt die Online-Antwort von JustWatch.
+
+Der SQLite-Index liegt im App-Cache und übersteht gewöhnliche Neustarts. Er berücksichtigt Katalogdaten der letzten 72 Stunden und speichert keine Suchbegriffe. Über **Datenschutz → Cache leeren** entfernst du auch diesen Index. Fire OS kann ihn bei Speichermangel verwerfen. Die Wiedergabe in Streaming-Apps kann weiterhin eine Internetverbindung erfordern.
+
 ## Filmreihen mit 4.3
 
 Wenn du durch die Mediathek blätterst, zeichnet Android die ausgewählte Reihe mit bis zu fünf Postern. Während die Bilder laden, bleibt die bisherige WebView-Reihe sichtbar. Fehlt ein Poster, übernimmt die WebView weiterhin die ganze Reihe. Die Filmvorschau und der Auswahlrahmen bleiben unabhängig davon.
@@ -81,6 +87,7 @@ node tests/settings.cjs
 node tests/performance.cjs
 node tests/startup.cjs
 node tests/grid-focus.cjs
+node tests/catalog.cjs
 ```
 
 Für den Android-Build erwartet [build.ps1](build.ps1) diese lokalen Werkzeuge. Lege die entpackten Verzeichnisse unter `.tools/` ab.
@@ -91,13 +98,16 @@ Für den Android-Build erwartet [build.ps1](build.ps1) diese lokalen Werkzeuge. 
 | `android-14/` | Android Build Tools 34 mit `aapt.exe`, D8, zipalign und apksigner |
 | `android-34/` | Android-Plattform 34 mit `android.jar` |
 | `platform-tools/` | ADB für die Installation |
+| `android-ndk-r27c/` | Android NDK r27c für Windows mit Clang und JNI-Headern. Alternativ `ANDROID_NDK_HOME` setzen. |
 
 Installiere Rust mit rustup und führe dann diese Schritte aus.
 
 ```powershell
-rustup target add wasm32-unknown-unknown
+rustup target add wasm32-unknown-unknown armv7-linux-androideabi aarch64-linux-android
 ./build.ps1
 ./tests/java.ps1
+rustc --test rust/catalog.rs -o out/catalog-test.exe
+./out/catalog-test.exe
 node rust/ranking.test.cjs
 node tests/packaged.cjs
 ```
@@ -108,7 +118,7 @@ Der erste Build erzeugt einen eigenen Schlüssel und eine signierte `SchleimOS.a
 
 - [assets/](assets/) enthält die TV-Oberfläche, die Handysteuerung und die lokalen Medien.
 - [src/](src/) verbindet die Oberfläche mit Fire OS, dem Katalog, den Streaming-Apps und dem Cache.
-- [rust/](rust/) enthält die lokale Titelsuche, das Ranking für Empfehlungen und die Vergleichstests für WebAssembly.
+- [rust/](rust/) enthält die gemeinsame Titelsuche für Android und WebAssembly, die JNI-Anbindung und das Ranking für Empfehlungen.
 - [tests/](tests/) prüft unter anderem die Navigation, den gepackten Build und die Sicherungslogik.
 
 ## Datenschutz

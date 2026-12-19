@@ -358,9 +358,29 @@
   if(id!==seq||!api.active||!Library.localSearch)return
   let matches
   try{matches=Library.localSearch(query)}catch(e){return}
-  if(!Array.isArray(matches)||!matches.length)return
+  if(!Array.isArray(matches))return
+  if(matches.length){
+   root.classList.add('hinted')
+   render(matches.slice(0,5))
+  }
+  if(matches.length<5&&window.Stick?.localTitles){
+   Stick.localTitles(query,JSON.stringify(Library.selected()),id)
+  }
+ }
+ function indexed(id,scope,json){
+  if(!api.active||id!==seq||scope!==JSON.stringify(Library.selected()))return
+  let data
+  try{data=JSON.parse(json)}catch(e){return}
+  if(!Array.isArray(data))return
+  const merged=items.slice(),known=new Set(items.map(item=>item.id))
+  for(const item of data){
+   if(merged.length>=5)break
+   if(!item?.id||known.has(item.id))continue
+   known.add(item.id);merged.push(item)
+  }
+  if(merged.length===items.length)return
   root.classList.add('hinted')
-  render(matches.slice(0,5))
+  render(merged)
  }
  function update(value,retry=false){
   if(value.length>64)return
@@ -493,6 +513,6 @@
   }
  },true)
  function refresh(){items.forEach((item,i)=>Library.posterBadge(cards.children[i],item))}
- const api=window.SearchUI={open,key,setText,active:false,result,posterWindow,refresh,trim,warmHome,releaseRow,
+ const api=window.SearchUI={open,key,setText,active:false,result,indexed,posterWindow,refresh,trim,warmHome,releaseRow,
   current:()=>y===4?items[selected]:null,type,paint:highlight}
 })()
