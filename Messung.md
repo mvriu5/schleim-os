@@ -1,5 +1,20 @@
 # SchleimOS auf dem Fire TV Stick der 3. Generation
 
+## Nativer Fokus mit 4.2.0
+
+Auf dem Stick liefen drei Folgen mit je 24 Richtungstasten in der Mediathek. Der Startpunkt war das zweite Poster der ersten Reihe. Pro Lauf gingen zweimal → → ← ← ↓ ↓ → ← ↑ ↑ und abschließend → → ← ← über `adb shell input keyevent` an die App. Das ist ein Test schneller Einzeltasten. Die Wiederholrate einer gehaltenen physischen Taste kann abweichen.
+
+| Lauf | Gemessene Rahmen | Median bis onDraw | Median bis FrameCompleted | 95. Perzentil bis FrameCompleted | Unter 50 ms bis FrameCompleted |
+|---|---:|---:|---:|---:|---:|
+| 1 | 21 | 8,1 ms | 63,0 ms | 177,1 ms | 10 |
+| 2 | 21 | 6,5 ms | 55,8 ms | 152,0 ms | 9 |
+| 3 | 18 | 6,0 ms | 62,4 ms | 319,5 ms | 4 |
+| Zusammen | 60 | 7,0 ms | 60,2 ms | 194,3 ms | 23 |
+
+Die Zeit beginnt bei der Verarbeitung der Bewegung im Android-Fokusrahmen. Fallen mehrere Bewegungen in ein Bild, zählt die letzte. Für 72 Tasten gab es 60 einzeln messbare Zeichenvorgänge. Android zeichnete den Rahmen jeweils innerhalb von 50 ms. Das vollständige Bild erreichte diesen Wert in 23 von 60 Fällen. Damit bleibt das Ziel von 95 Prozent offen. Die Messung erfasst weder die Übertragung von der Fernbedienung noch den tatsächlichen Anzeigezeitpunkt am Fernseher.
+
+Für die Messung die Activity mit `am start -n de.schleimos.tv/.Home --ez measureFocus true` aufrufen. Nur die neuen `SchleimFocus`-Zeilen des jeweiligen Laufs aus Logcat und unmittelbar danach die Frame-Daten aus `dumpsys gfxinfo de.schleimos.tv framestats` speichern. `node tests/focus.cjs events.txt frames.txt` ordnet die Zeichenvorgänge über DrawStart und SyncQueued zu. Die Spalten entsprechen Fire OS 7. Anschließend die Activity ohne Messparameter aufrufen.
+
 ## Start und Rückkehr mit 4.1.0
 
 Auf demselben Stick lief jeder Kaltstart mit neuem Prozess und vorhandenen App-Daten. Der erste Start unmittelbar nach der Installation dauerte intern 4.166 ms. Danach ergaben sich diese drei Stichproben.

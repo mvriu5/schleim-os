@@ -27,6 +27,12 @@ Wähle unter **Einstellungen → SchleimOS → Meine Dienste** deine Anbieter. O
 
 [Handy als Fernbedienung](Anleitung.md#handy-als-fernbedienung) · [Bluetooth und Controller](Anleitung.md#bluetooth-und-eingabe) · [Bildschirm spiegeln](Anleitung.md#bildschirm-spiegeln) · [Weltraumszenen](Weltraum/Alle.mp4)
 
+## Navigation mit 4.2
+
+In der App-Übersicht und den Filmreihen der Mediathek berechnet Android die nächste Auswahl und zeichnet den Rahmen. Hältst du eine Richtung gedrückt, erhöht sich das Tempo nach 0,7 und 1,4 Sekunden, sofern die Fernbedienung entsprechend schnell Tastensignale sendet. Einzelne Tastendrücke bleiben ungefiltert. Bei ausgeschalteten Animationen bleibt der Rahmen ruhig.
+
+Titel, Poster, Menüs und Dialoge zeichnet weiterhin die WebView. Bei schnellen Bewegungen kann die Bildausgabe hinter der Auswahl zurückbleiben. Die [Messungen auf dem Stick](Messung.md) unterscheiden zwischen dem Zeichnen des Rahmens und dem vollständigen Bild.
+
 ## Start und Rückkehr mit 4.1
 
 Du kannst die Startanimation mit der ersten Taste überspringen. Über ↑ und **Apps** kommst du auch bei einem langsamen oder ausgefallenen Filmkatalog zu deinen Apps. Einstellungen, Handykopplung und QR-Code lädt SchleimOS beim ersten Öffnen aus der installierten App.
@@ -68,6 +74,7 @@ node tests-v3.cjs
 node tests/settings.cjs
 node tests/performance.cjs
 node tests/startup.cjs
+node tests/grid-focus.cjs
 ```
 
 Für den Android-Build erwartet [build.ps1](build.ps1) diese lokalen Werkzeuge. Lege die entpackten Verzeichnisse unter `.tools/` ab.

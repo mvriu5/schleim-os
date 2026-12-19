@@ -25,6 +25,7 @@ import org.json.*;
 
 public class Home extends Activity {
     private WebView screen;
+    private GridFocus focus;
     // Publish complete scans atomically. App launches and offer lookup never wait on PackageManager.
     private volatile Map<String,Intent> targets = Collections.emptyMap();
     private boolean ready, resumed;
@@ -72,6 +73,7 @@ public class Home extends Activity {
         @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] devices) {
             if (isDestroyed() || !hdmi(devices)) return;
             hdmiLost = true;
+            focus.clear();
             invalidatePreview();
             js("Ambient.pause();Cinema.stop()");
         }
@@ -104,14 +106,17 @@ public class Home extends Activity {
         media=new MediaCache(getCacheDir());
         readOptions(getPreferences(0).getString("config","{}"));
         player=new TrailerPreview(this);
-        controls=new Controls((code,text)->{
+        focus=new GridFocus(this);
+        focus.measure=getIntent().getBooleanExtra("measureFocus",false);
+        controls=new Controls(focus::active,(code,text)->{
             if(!ready||!resumed)return;
             if(text!=null){
                 screen.evaluateJavascript("physicalText("+JSONObject.quote(text)+")",null);
                 return;
             }
             // No synchronous WebView -> Java round-trip for every remote repeat.
-            screen.evaluateJavascript("key("+code+",true)",null);
+            String move=focus.move(code);
+            screen.evaluateJavascript(move!=null?move:"key("+code+",true)",null);
             if(clickSounds)bridge.click(code==KeyEvent.KEYCODE_DPAD_CENTER);
         });
         backups=new BackupManager(getPreferences(0),()->runOnUiThread(()->{
@@ -120,6 +125,7 @@ public class Home extends Activity {
             invalidatePreview();
             readOptions(getPreferences(0).getString("config","{}"));
             ready=false;
+            focus.clear();
             navigation=null;
             startedAt=android.os.SystemClock.elapsedRealtime();
             screen.reload();
@@ -154,7 +160,10 @@ public class Home extends Activity {
             }
             @Override public boolean shouldOverrideUrlLoading(WebView w, WebResourceRequest r) { return true; }
         });
-        setContentView(screen);
+        android.widget.FrameLayout surface=new android.widget.FrameLayout(this);
+        surface.addView(screen);
+        surface.addView(focus);
+        setContentView(surface);
         screen.loadUrl("file:///android_asset/index.html");
         getSystemService(AudioManager.class).registerAudioDeviceCallback(display,null);
         sounds=new SoundPool.Builder().setMaxStreams(2).setAudioAttributes(new AudioAttributes.Builder()
@@ -188,6 +197,14 @@ public class Home extends Activity {
         runOnUiThread(()->{if(resumed&&ready&&!isDestroyed())screen.evaluateJavascript(script,null);});
     }
     public class Bridge {
+        @JavascriptInterface public void gridFocus(int grid,int selected,int count,boolean motion,
+                float x,float y,float width,float height,float dx,float dy,float radius){
+            runOnUiThread(()->{
+                if(!isDestroyed()&&resumed&&!hdmiLost)
+                    focus.bind(grid,selected,count,motion,x,y,width,height,dx,dy,radius);
+                else focus.clear();
+            });
+        }
         @JavascriptInterface public void inputReady(){runOnUiThread(Home.this::inputReady);}
         @JavascriptInterface public String takeNavigation(){
             String saved=navigation;
@@ -473,6 +490,7 @@ public class Home extends Activity {
     }
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        focus.measure=intent.getBooleanExtra("measureFocus",false);
         if(ready && Intent.ACTION_MAIN.equals(intent.getAction()) && intent.hasCategory(Intent.CATEGORY_HOME)){
             HomeReturn.arrived();
             screen.evaluateJavascript("returnHome()",null);
@@ -509,6 +527,7 @@ public class Home extends Activity {
     }
     @Override protected void onPause() {
         paused=android.os.SystemClock.elapsedRealtime(); resumed=false; trailerRequest++;
+        focus.clear();
         controls.pause();invalidatePreview();
         if(ready)screen.evaluateJavascript("rememberNavigation();Ambient.pause();Cinema.stop()",null);
         if(remote!=null)remote.pause();

@@ -125,6 +125,7 @@ function focusTile(){
   if(next)next.classList.add('focus')
  }
  $('#grid').style.transform='translateY(-'+Math.max(0,Math.floor(pos/5)-1)*10.74+'vw)'
+ GridFocus.sync()
 }
 
 function paint(){
@@ -133,6 +134,7 @@ function paint(){
  if(apps)focusTile()
  else Spotlight.focus(nav<0?hero:-1)
  if(selected)Lens.move(document.getElementById(selected))
+ if(!apps)GridFocus.sync()
 }
 function showApps(value){
  apps=value
@@ -340,6 +342,7 @@ function resumeHome(returning,hdmiLost,updated,rotate){
   if(!returning)Ambient.activity()
  }
  if(apps)time()
+ GridFocus.rebind?.()
  requestAnimationFrame(()=>{
   if(document.hidden)return
   if(updated)refresh()
@@ -364,7 +367,7 @@ function navigationActivity(){
  }
  lastArrowTime=now
 }
-function key(k,nativeSound=false){
+function key(k,nativeSound=false,kind,from,to,size){
  if(OptionalView.queue(k,nativeSound))return
  scheduleNavigation()
  if(!$('#intro').classList.contains('skip'))$('#intro').className='skip'
@@ -389,7 +392,7 @@ function key(k,nativeSound=false){
  }
  if(Details.active){Details.key(k);return}
  if(SearchUI.active){SearchUI.key(k);return}
- if(Shelf.active){Shelf.key(k,nativeSound);return}
+ if(Shelf.active){Shelf.key(k,nativeSound,GridFocus.accept(kind,from,to,size)?to:null);return}
  if(edit){settingKey(k);return}
  if(k===82){settings(true);return}
  if(k===4){
@@ -409,10 +412,11 @@ function key(k,nativeSound=false){
   if(k===23){heroAction(hero);return}
   if((k===126||k===85)&&titles.length)Library.quick(titles[0])
  }else{
-  if(k===19){if(pos<5)nav=0;else pos-=5}
-  if(k===20&&(Math.floor(pos/5)+1)*5<visible.length)pos=Math.min(pos+5,visible.length-1)
-  if(k===21&&pos>0)pos--
-  if(k===22&&pos<visible.length-1)pos++
+  if(GridFocus.accept(kind,from,to,size))pos=to
+  else if(k===19){if(pos<5)nav=0;else pos-=5}
+  else if(k===20&&(Math.floor(pos/5)+1)*5<visible.length)pos=Math.min(pos+5,visible.length-1)
+  else if(k===21&&pos>0)pos--
+  else if(k===22&&pos<visible.length-1)pos++
   if(k===23&&visible[pos]){
    if(tv)tv.launch(visible[pos].id)
    else $('#status').textContent=visible[pos].name+' öffnet sich auf dem Stick'
@@ -449,6 +453,7 @@ function scheduleNavigation(){
 }
 document.addEventListener('click',scheduleNavigation,true)
 function startHome(){
+ GridFocus.start?.()
  let state
  if(tv?.takeNavigation){
   try{state=JSON.parse(tv.takeNavigation())}catch(e){}

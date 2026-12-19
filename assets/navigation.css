@@ -148,3 +148,6 @@ body:not(.still) #pairTV .pairPanel{animation-duration:.13s}
  -webkit-backdrop-filter:none;backdrop-filter:none;background:#12141d96
 }
 .still *,.still *:before,.still *:after{animation:none!important;transition:none!important}
+/* The Android overlay draws one continuous outline above the scrolling track. */
+html[data-native-grid="1"] #grid .tile.focus,
+html[data-native-grid="2"] body #shelf .shPoster.lit{box-shadow:none}

@@ -148,6 +148,7 @@
   const target=move(offset),delta=scroll-lastScroll
   track.style.transform=target
   if(lastScroll>=0&&Math.abs(delta)===1&&!waiting&&track.animate&&
+     !(rapid&&document.documentElement.dataset.nativeGrid==='2')&&
      !reduced.matches&&!document.body.classList.contains('still')){
    travel=Math.max(-1.25,Math.min(1.25,delta+remaining))
    slide=track.animate([{transform:move(offset-travel)},{transform:target}],{
@@ -249,6 +250,7 @@
    lastHint=hint
    window.Ice.hint(help,hint)
   }
+  GridFocus.sync()
  }
  function pending(active){
   root.classList.toggle('shPending',active)
@@ -337,7 +339,7 @@
   if(typeof window.refreshHome==='function')window.refreshHome()
  }
  function refresh(){if(api.active)load(true)}
- function key(k,native=false){
+ function key(k,native=false,target=null){
   if(!api.active)return
   if(!native||k<19||k>22||!browse)flush()
   if(k>=19&&k<=22)motion()
@@ -371,13 +373,14 @@
    return
   }
   const width=columns()
-  if(k===19){
+  if(target!==null)index=target
+  else if(k===19){
    if(index<width)browse=false
    else index-=width
   }
-  if(k===20&&(Math.floor(index/width)+1)*width<items.length)index=Math.min(items.length-1,index+width)
-  if(k===21&&index>0)index--
-  if(k===22&&index<items.length-1)index++
+  else if(k===20&&(Math.floor(index/width)+1)*width<items.length)index=Math.min(items.length-1,index+width)
+  else if(k===21&&index>0)index--
+  else if(k===22&&index<items.length-1)index++
   // Keep the logical selection current for OK even if the device delivers
   // multiple D-pad repeats in one frame. Only paint the final cursor position.
   if(native&&rapid&&browse){
@@ -392,5 +395,8 @@
   positions.set(saved.category,{index:saved.index,id:saved.id})
   open(saved.category,saved.browse)
  }
- const api=window.Shelf={active:false,open,close,key,refresh,current:()=>browse&&!services()?items[index]:null,paint,anchor,restore}
+ function grid(){
+  if(browse&&!services()&&items[index])return {kind:2,index,size:items.length}
+ }
+ const api=window.Shelf={active:false,open,close,key,refresh,current:()=>browse&&!services()?items[index]:null,paint,anchor,restore,grid}
 })()

@@ -5,6 +5,7 @@ const path=require('node:path')
 const {performance}=require('node:perf_hooks')
 const read=name=>fs.readFileSync(path.join(__dirname,'..','assets',name+'.js'),'utf8')
 global.window=global
+global.matchMedia=()=>({matches:false})
 require('../assets/ranking-wasm.js')
 require('../assets/ranking.js')
 assert.equal(TitleRanking.backend,'wasm')

@@ -20,12 +20,18 @@ final class Controls {
     private final Receiver receiver;
     private final Handler timer = new Handler(Looper.getMainLooper());
     private int confirmKey, confirmDevice, accent, direction, stickDevice;
-    private long confirmStart, lastArrow;
+    private long confirmStart, lastArrow, stickStart;
+    private final java.util.function.BooleanSupplier inGrid;
     private boolean held, secondary;
     private float wheel;
 
-    Controls(Receiver receiver) {
+    Controls(java.util.function.BooleanSupplier inGrid,Receiver receiver) {
+        this.inGrid=inGrid;
         this.receiver = receiver;
+    }
+
+    private long repeatDelay(long heldMs){
+        return inGrid.getAsBoolean()?GridNavigation.interval(heldMs):REPEAT_MS;
     }
 
     private void command(int code) {
@@ -103,8 +109,9 @@ final class Controls {
                 // Never throttle separate taps. Drop stale auto-repeats after a busy frame
                 // instead of posting a burst of navigation and sound calls to the WebView.
                 long now = SystemClock.uptimeMillis();
+                long delay=repeatDelay(event.getEventTime()-event.getDownTime());
                 if (event.getRepeatCount() > 0 &&
-                        (now - lastArrow < REPEAT_MS || now - event.getEventTime() > 150)) return true;
+                        (now - lastArrow < delay || now - event.getEventTime() > 2*delay)) return true;
                 lastArrow = now;
             }
             if (event.getRepeatCount() == 0 || arrow || code == KEYCODE_DEL) command(code);
@@ -140,7 +147,7 @@ final class Controls {
         @Override public void run() {
             if (direction == 0) return;
             command(direction);
-            if (direction != 0) timer.postDelayed(this, REPEAT_MS);
+            if (direction != 0) timer.postDelayed(this,repeatDelay(SystemClock.uptimeMillis()-stickStart));
         }
     };
 
@@ -166,6 +173,7 @@ final class Controls {
         direction = next;
         stickDevice = event.getDeviceId();
         if (next != 0) {
+            stickStart=SystemClock.uptimeMillis();
             timer.postDelayed(repeat, 290);
             command(next);
         }
