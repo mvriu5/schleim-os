@@ -28,6 +28,18 @@ public class Home extends Activity {
     // Publish complete scans atomically. App launches and offer lookup never wait on PackageManager.
     private volatile Map<String,Intent> targets = Collections.emptyMap();
     private boolean ready, resumed;
+    private long startedAt;
+    private volatile String navigation;
+    private void inputReady(){
+        if(ready||isDestroyed())return;
+        ready=true;
+        logReady("cold",startedAt);
+        if((dirty||appsUpdated)&&resumed)screen.post(refreshPackages);
+        if(hdmiLost||!resumed)screen.evaluateJavascript("Ambient.pause();Cinema.stop()",null);
+    }
+    private void logReady(String kind,long since){
+        android.util.Log.i("SchleimStart",kind+" input "+(android.os.SystemClock.elapsedRealtime()-since)+" ms");
+    }
     // Recommendations can request all four categories together. A slow trailer lookup
     // must not hold up the catalogue or a new search. Release idle workers on the stick.
     private static ExecutorService workers(int count) {
@@ -84,7 +96,9 @@ public class Home extends Activity {
     };
 
     @Override public void onCreate(Bundle state) {
+        startedAt=android.os.SystemClock.elapsedRealtime();
         super.onCreate(state);
+        if(state!=null)navigation=state.getString("navigation");
         Bridge bridge=new Bridge();
         bridge.scheduleScan();
         media=new MediaCache(getCacheDir());
@@ -106,13 +120,11 @@ public class Home extends Activity {
             invalidatePreview();
             readOptions(getPreferences(0).getString("config","{}"));
             ready=false;
+            navigation=null;
+            startedAt=android.os.SystemClock.elapsedRealtime();
             screen.reload();
             Toast.makeText(this,"Sicherung wiederhergestellt",Toast.LENGTH_LONG).show();
         }));
-        sounds=new SoundPool.Builder().setMaxStreams(2).setAudioAttributes(new AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()).build();
-        tick=sounds.load(this,getResources().getIdentifier("tick","raw",getPackageName()),1);
-        confirm=sounds.load(this,getResources().getIdentifier("confirm","raw",getPackageName()),1);
         WebView.setWebContentsDebuggingEnabled(false);
         IntentFilter filter=new IntentFilter(Intent.ACTION_PACKAGE_ADDED);
         filter.addAction(Intent.ACTION_PACKAGE_REMOVED);
@@ -141,15 +153,14 @@ public class Home extends Activity {
                 return new WebResourceResponse("text/plain","UTF-8",null);
             }
             @Override public boolean shouldOverrideUrlLoading(WebView w, WebResourceRequest r) { return true; }
-            @Override public void onPageFinished(WebView w, String url) {
-                ready = true;
-                if((dirty||appsUpdated)&&resumed)w.post(refreshPackages);
-                if(hdmiLost||!resumed)w.evaluateJavascript("Ambient.pause();Cinema.stop()",null);
-            }
         });
         setContentView(screen);
-        getSystemService(AudioManager.class).registerAudioDeviceCallback(display,null);
         screen.loadUrl("file:///android_asset/index.html");
+        getSystemService(AudioManager.class).registerAudioDeviceCallback(display,null);
+        sounds=new SoundPool.Builder().setMaxStreams(2).setAudioAttributes(new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()).build();
+        tick=sounds.load(this,getResources().getIdentifier("tick","raw",getPackageName()),1);
+        confirm=sounds.load(this,getResources().getIdentifier("confirm","raw",getPackageName()),1);
     }
 
     private WebResourceResponse picture(Drawable d, boolean banner) {
@@ -177,6 +188,15 @@ public class Home extends Activity {
         runOnUiThread(()->{if(resumed&&ready&&!isDestroyed())screen.evaluateJavascript(script,null);});
     }
     public class Bridge {
+        @JavascriptInterface public void inputReady(){runOnUiThread(Home.this::inputReady);}
+        @JavascriptInterface public String takeNavigation(){
+            String saved=navigation;
+            navigation=null;
+            return saved;
+        }
+        @JavascriptInterface public void rememberNavigation(String value){
+            if(value!=null&&value.length()<2048)navigation=value;
+        }
         @JavascriptInterface public String deviceInfo(){
             return DeviceInfo.read(Home.this);
         }
@@ -458,14 +478,19 @@ public class Home extends Activity {
             screen.evaluateJavascript("returnHome()",null);
         }
     }
+    @Override protected void onSaveInstanceState(Bundle state){
+        super.onSaveInstanceState(state);
+        state.putString("navigation",navigation);
+    }
     @Override protected void onResume() {
         super.onResume();
+        long now=android.os.SystemClock.elapsedRealtime();
         boolean returning=HomeReturn.arrived();
+        if(returning&&!ready)navigation=null;
         resumed=true;
         if(remote!=null)remote.resume();
-        if(ready&&returning)screen.evaluateJavascript("returnHome()",null);
-        if(ready) screen.evaluateJavascript((hdmiLost?"":"Ambient.resume();Ambient.activity();resumeCinema();")+((dirty||appsUpdated)?"refresh();":"time();")+"if(SystemPanels.active)SystemPanels.refresh()",null);
-        if(ready && android.os.SystemClock.elapsedRealtime()-paused>60000)screen.evaluateJavascript("nextScene()",null);
+        if(ready)screen.evaluateJavascript("resumeHome("+returning+","+hdmiLost+","+
+            (dirty||appsUpdated)+","+(now-paused>60000)+")",result->logReady("warm",now));
     }
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
         if(!ready&&(e.getKeyCode()==KeyEvent.KEYCODE_BACK||e.getKeyCode()==KeyEvent.KEYCODE_ESCAPE))return true;
@@ -485,7 +510,7 @@ public class Home extends Activity {
     @Override protected void onPause() {
         paused=android.os.SystemClock.elapsedRealtime(); resumed=false; trailerRequest++;
         controls.pause();invalidatePreview();
-        if(ready)screen.evaluateJavascript("Ambient.pause();Cinema.stop()",null);
+        if(ready)screen.evaluateJavascript("rememberNavigation();Ambient.pause();Cinema.stop()",null);
         if(remote!=null)remote.pause();
         super.onPause();
     }

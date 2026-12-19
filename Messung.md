@@ -1,5 +1,23 @@
 # SchleimOS auf dem Fire TV Stick der 3. Generation
 
+## Start und Rückkehr mit 4.1.0
+
+Auf demselben Stick lief jeder Kaltstart mit neuem Prozess und vorhandenen App-Daten. Der erste Start unmittelbar nach der Installation dauerte intern 4.166 ms. Danach ergaben sich diese drei Stichproben.
+
+| Messung in ms | Lauf 1 | Lauf 2 | Lauf 3 |
+|---|---:|---:|---:|
+| Android-Startzeit 4.0.1 (`am start -W`, TotalTime) | 2.086 | 2.095 | 1.787 |
+| Android-Startzeit 4.1.0 (TotalTime) | 2.440 | 2.024 | 1.997 |
+| 4.1.0 ab onCreate bis zur Eingabefreigabe | 3.707 | 3.053 | 2.437 |
+| Rückkehr aus Netflix ab onResume bis zur WebView-Antwort | 384 | 316 | 797 |
+| Rückkehr ab Amazon-Home-Ereignis bis zur WebView-Antwort | 4.259 | 1.686 | 2.042 |
+
+Die Android-Startzeit endet vor der Bedienbarkeit der WebView. Erst 4.1 protokolliert die interne Eingabefreigabe und die Antwort auf den Aufruf von `resumeHome` unter `SchleimStart`. Die Zeiten messen weder den Tastendruck noch den ersten sichtbaren Film. Die letzte Zeile enthält die Zeit in Fire OS und die interne Rückkehr. Die Werte der letzten beiden Zeilen werden daher nicht addiert.
+
+Die drei Kaltstarts verfehlten das Ziel von zwei Sekunden. Bei der internen Rückkehr blieben zwei von drei Läufen unter 500 ms. Eine Beschleunigung der Bedienbarkeit gegenüber 4.0.1 lässt sich mit diesen Daten nicht belegen.
+
+Nach den erzwungenen Prozessstopps war der zuvor freigegebene Home-Dienst inaktiv. Nach Wiederherstellung der Freigabe funktionierte die Home-Taste in allen drei Netflix-Tests. Bei weiteren Messungen nach einem erzwungenen Stopp die Rückkehrfunktion prüfen.
+
 ## Navigation in der Mediathek mit 4.0.1
 
 Auf demselben Stick unter Fire OS 7.7.1.8 wurde „Entdecken“ geöffnet. Nach dem Aufwärmen mit → und ← wurde die Android-Bildstatistik zurückgesetzt. Dann folgten per ADB 22 Richtungstasten in einem Durchgang. Die Abfolge war viermal →, ↓, viermal ←, ↓, viermal →, ↓, viermal ← und dreimal ↑. Die Tabelle zeigt den Prozessabschnitt von `dumpsys gfxinfo de.schleimos.tv framestats`. Die Zeitspanne umfasst auch die kurze Pause vor dem Auslesen.

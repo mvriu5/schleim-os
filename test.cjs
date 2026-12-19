@@ -11,7 +11,10 @@ try {
  const keys=async(...codes)=>{for(const code of codes)await p.keyboard.press(code)}
  const down=n=>Array(n).fill('ArrowDown')
  const openApps=()=>keys('ArrowUp','ArrowRight','ArrowRight','Enter')
- const openConfig=()=>keys('m','ArrowRight','ArrowRight','ArrowRight','Enter')
+ const openConfig=async()=>{
+  await keys('m','ArrowRight','ArrowRight','ArrowRight','Enter')
+  await p.locator('body.open aside').waitFor()
+ }
  await openApps()
  assert.equal(await p.locator('.tile').count(),12)
  await keys('ArrowDown','ArrowDown','ArrowRight')

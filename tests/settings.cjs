@@ -72,6 +72,7 @@ async function run(browser){
   }
 
   await press(82)
+  await cards.first().waitFor()
   assert.equal(await cards.count(),15)
   const pages=new Set()
   for(let id=0;id<=12;id++){

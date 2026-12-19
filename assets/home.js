@@ -5,8 +5,8 @@ try{Object.assign(config,JSON.parse(tv?tv.read():localStorage.schleim||'{}'))}ca
 const demo=['Netflix','Prime Video','YouTube','Disney+','Spotify','ARD Mediathek','ZDF','Joyn','Plex','Silk','Twitch','WOW']
 const colors=['#190f19','#095aac','#fff','#10328e','#1ed760','#064d9d','#fc8600','#141523','#25252a','#167788','#7135c6','#2852a5']
 const tone=new Audio('start.wav')
+tone.preload='none'
 function play(){tone.currentTime=0;tone.play().catch(()=>{$('#status').textContent='OK für Klangvorschau';document.addEventListener('keydown',()=>{tone.play().catch(()=>{});$('#status').textContent='Vorschau'},{once:true})})}
-if(config.sound)play()
 let all=[],visible=[],pos=0,edit=false,row=0,start=0,apps=false,nav=-1,hero=0,titles=[],requestNo=0
 function save(){
  const json=JSON.stringify(config)
@@ -18,12 +18,12 @@ function time(){
  $('#clock').textContent=d.toTimeString().slice(0,5)
  $('#date').textContent=d.toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long'})
 }
-time();setInterval(()=>{if(apps&&!document.hidden)time()},15000)
+setInterval(()=>{if(apps&&!document.hidden)time()},15000)
 
 const homeNav=['find','saved','apps','cast','gear'],appNav=['backHome','browser','store','gear']
 const navIds=()=>apps?appNav:homeNav
 const delays=[0,2,5,10,15]
-let panel='main'
+let panel='main',restoreApp
 const previewNames={scenes:'Szenen',trailer:'Trailer',off:'Aus',still:'Kamerafahrt'}
 function preferences(){
  if(config.lite&&!window.configLite)SearchUI.releaseRow()
@@ -49,7 +49,11 @@ function refresh(){
  all.sort((a,b)=>rank(a)-rank(b)||a.name.localeCompare(b.name))
  if(panel==='apps')row=Math.min(row,all.length)
  visible=all.filter(a=>!config.hidden.includes(a.id))
- if(old)pos=Math.max(0,visible.findIndex(a=>a.id===old.id))
+ if(restoreApp!=null&&all.length){
+  pos=Math.max(0,visible.findIndex(a=>a.id===restoreApp))
+  restoreApp=null
+  nav=visible.length?restoreNav:3
+ }else if(old)pos=Math.max(0,visible.findIndex(a=>a.id===old.id))
  if(apps)render()
  if(edit)options()
 }
@@ -57,7 +61,7 @@ async function refreshHome(){
  const id=++requestNo
  try{
   const results=await Library.list('popular')
-  if(id!==requestNo)return
+  if(id!==requestNo||apps)return
   const same=results.length&&results.length===titles.length&&results.slice(0,5).every((item,i)=>titles[i]===item)
   titles=results
   if(!titles.length)throw Error()
@@ -65,7 +69,7 @@ async function refreshHome(){
   else {Spotlight.show(titles);SearchUI.warmHome(titles)}
   Spotlight.focus(nav<0?hero:-1)
  }catch(e){
-  if(id!==requestNo)return
+  if(id!==requestNo||apps)return
   titles=[]
   Spotlight.problem(tv?'Katalog nicht erreichbar. OK zum Wiederholen oder ↑ für deine Apps.':'Die Mediathek lädt auf dem Fire TV. Über ↑ erreichst du die Apps.')
  }
@@ -133,8 +137,8 @@ function paint(){
 function showApps(value){
  apps=value
  document.body.classList.toggle('apps',apps)
- if(apps){time();nav=-1;pos=0;render()}
- else {nav=2;$('#grid').textContent='';refreshHome()}
+ if(apps){Cinema.stop();time();nav=-1;pos=0;render()}
+ else {restoreApp=null;nav=2;$('#grid').textContent='';refreshHome()}
  paint()
 }
 function openNav(id){
@@ -149,6 +153,7 @@ function openNav(id){
  }
 }
 function settings(on){
+ if(on&&!TVSettings.open)return OptionalView.settings()
  SystemPanels.close()
  edit=false
  document.body.classList.remove('open')
@@ -181,7 +186,7 @@ function settingAction(name){
    if(tv&&tv.toggleHomeReturn)tv.toggleHomeReturn()
    return SystemPanels.refresh()
   case 'privacy':return Safety.open('privacy')
-  case 'remote':return Pairing.open()
+  case 'remote':return openPairing()
   case 'services':SystemPanels.suspend();return Shelf.open('providers',true)
   case 'apps':SystemPanels.suspend();return selectSetting(3)
   case 'cast':
@@ -278,7 +283,7 @@ function settingKey(k){
   if(k!==23)return
   if(row===0)return Safety.open('privacy')
   if(row===1)config.lite=!config.lite
-  if(row===2)return Pairing.open()
+  if(row===2)return openPairing()
   if(row===3)return Safety.open('backup')
  }else if(row===2){
   config.delay=delays[(delays.indexOf(config.delay)+dir+delays.length)%delays.length]
@@ -288,7 +293,7 @@ function settingKey(k){
   config.cinema=modes[(modes.indexOf(config.cinema)+dir+modes.length)%modes.length]
  }else if(k===23){
   if(row===0){settings(false);Shelf.open('providers',true);return}
-  if(row===1){Pairing.open();return}
+  if(row===1){openPairing();return}
   if(row===3){settings(false);Ambient.start();return}
   if(row===4)config.clicks=!config.clicks
   if(row===5){config.sound=!config.sound;if(config.sound)play();else tone.pause()}
@@ -305,7 +310,12 @@ function settingKey(k){
  save();preferences();options()
 }
 
+function openPairing(){
+ if(Pairing.open)Pairing.open()
+ else OptionalView.pairing()
+}
 function resetViews(){
+ OptionalView.cancel()
  if(QuickMenu.active)QuickMenu.close()
  SystemPanels.close()
  if(TVSettings.active)settings(false)
@@ -314,14 +324,29 @@ function resetViews(){
  if(Shelf.active)Shelf.close()
  if(edit)settings(false)
 }
-function returnHome(){
+function returnHome(resume=true){
  if(Safety.active)Safety.close()
  if(Safety.active)return
  if(Pairing.active)Pairing.close()
  Ambient.activity()
  resetViews()
  if(apps)showApps(false)
- nav=-1;hero=0;paint();resumeCinema()
+ nav=-1;hero=0;paint();if(resume)resumeCinema()
+}
+function resumeHome(returning,hdmiLost,updated,rotate){
+ if(returning)returnHome(false)
+ if(!hdmiLost){
+  Ambient.resume()
+  if(!returning)Ambient.activity()
+ }
+ if(apps)time()
+ requestAnimationFrame(()=>{
+  if(document.hidden)return
+  if(updated)refresh()
+  if(SystemPanels.active)SystemPanels.refresh()
+  if(!hdmiLost)resumeCinema()
+  if(rotate)nextScene()
+ })
 }
 function phoneSearch(q){
  if(Pairing.active)return
@@ -340,6 +365,8 @@ function navigationActivity(){
  lastArrowTime=now
 }
 function key(k,nativeSound=false){
+ if(OptionalView.queue(k,nativeSound))return
+ scheduleNavigation()
  if(!$('#intro').classList.contains('skip'))$('#intro').className='skip'
  if(Ambient.activity())return
  if(k===66)k=23
@@ -405,7 +432,39 @@ document.addEventListener('keydown',e=>{
 })
 document.addEventListener('pointerdown',()=>Ambient.activity(),true)
 document.body.classList.toggle('still',!config.motion)
-refreshHome()
-refresh()
-paint()
+function navigationState(){
+ // Keep only a navigation anchor, never search text, dialogs or pairing data.
+ return JSON.stringify({app:apps?(visible[pos]?.id||restoreApp||''):null,
+  shelf:Shelf.anchor(),nav,hero})
+}
+let rememberTimer,restoreNav=-1
+function rememberNavigation(){
+ clearTimeout(rememberTimer)
+ if(tv?.rememberNavigation)tv.rememberNavigation(navigationState())
+}
+function scheduleNavigation(){
+ if(!tv?.rememberNavigation)return
+ clearTimeout(rememberTimer)
+ rememberTimer=setTimeout(rememberNavigation,250)
+}
+document.addEventListener('click',scheduleNavigation,true)
+function startHome(){
+ let state
+ if(tv?.takeNavigation){
+  try{state=JSON.parse(tv.takeNavigation())}catch(e){}
+ }
+ if(state){
+  $('#intro').className='skip'
+  hero=state.hero===1?1:0
+  if(typeof state.app==='string'){apps=true;restoreApp=state.app;document.body.classList.add('apps');time()}
+  if(Number.isInteger(state.nav)&&navIds()[state.nav])nav=state.nav
+  restoreNav=nav
+ }else if(config.sound)play()
+ refresh()
+ paint()
+ if(tv?.inputReady)tv.inputReady()
+ if(state?.shelf)Shelf.restore(state.shelf)
+ else if(!apps)refreshHome()
+}
+startHome()
 

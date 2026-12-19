@@ -210,6 +210,7 @@ async function run(browser) {
   await press(4,4,4,4,4)
   assert.ok(await page.evaluate(()=>!bridgeCalls.closed&&!bridgeCalls.amazon))
   await press(82)
+  await page.locator('#tvSettings .tsCard').first().waitFor()
   assert.equal(await page.locator('#tvSettings .iceIcon').count(),15)
   assert.ok(await isGlass('.tsCard.lit'))
   assert.equal(await page.locator('#tvSettings').getByText('Amazon-Startseite').count(),0)

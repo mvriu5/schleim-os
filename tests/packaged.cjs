@@ -6,7 +6,7 @@ const path=require('path')
 const fs=require('fs')
 ;(async()=>{
 let b=await chromium.launch({channel:'msedge',headless:true})
-const dir=fs.readdirSync('out').map(s=>path.resolve('out',s,'assets')).filter(d=>fs.existsSync(d+'/ranking-wasm.js')).sort((a,b)=>fs.statSync(b).mtimeMs-fs.statSync(a).mtimeMs)[0]
+const dir=fs.readdirSync('out').map(s=>path.resolve('out',s,'assets')).filter(d=>fs.existsSync(d+'/startup.js')).sort((a,b)=>fs.statSync(b).mtimeMs-fs.statSync(a).mtimeMs)[0]
 assert.ok(dir,'Run ./build.ps1 before checking packaged assets')
 try{
 const p=await b.newPage({offline:true,viewport:{width:393,height:852}})
@@ -44,7 +44,7 @@ await press([22])
 await p.waitForTimeout(1050)
 assert.equal(await p.locator('.shPoster .shName').first().textContent(),'shows 0')
 await press([4,4,82,20,20,22,22,22,23,20,23])
-await p.waitForTimeout(450)
+await p.locator('#pairTV .pairPanel').waitFor({timeout:4000})
 await p.screenshot({path:'out/HandyDialog33.png'})
 if(errors.length)console.error(errors.slice(0,4))
 assert.deepEqual(errors,[])

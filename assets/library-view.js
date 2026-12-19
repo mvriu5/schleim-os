@@ -384,5 +384,13 @@
    if(!frame)frame=requestAnimationFrame(()=>{frame=0;if(api.active)paint()})
   }else paint()
  }
- const api=window.Shelf={active:false,open,close,key,refresh,current:()=>browse&&!services()?items[index]:null,paint}
+ function anchor(){
+  if(api.active&&!services())return {category:mode(),index,id:items[index]?.id,browse}
+ }
+ function restore(saved){
+  if(!tabs.some(([name])=>name===saved.category&&name!=='providers'&&name!=='search'))return
+  positions.set(saved.category,{index:saved.index,id:saved.id})
+  open(saved.category,saved.browse)
+ }
+ const api=window.Shelf={active:false,open,close,key,refresh,current:()=>browse&&!services()?items[index]:null,paint,anchor,restore}
 })()

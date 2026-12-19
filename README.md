@@ -27,6 +27,12 @@ Wähle unter **Einstellungen → SchleimOS → Meine Dienste** deine Anbieter. O
 
 [Handy als Fernbedienung](Anleitung.md#handy-als-fernbedienung) · [Bluetooth und Controller](Anleitung.md#bluetooth-und-eingabe) · [Bildschirm spiegeln](Anleitung.md#bildschirm-spiegeln) · [Weltraumszenen](Weltraum/Alle.mp4)
 
+## Start und Rückkehr mit 4.1
+
+Du kannst die Startanimation mit der ersten Taste überspringen. Über ↑ und **Apps** kommst du auch bei einem langsamen oder ausgefallenen Filmkatalog zu deinen Apps. Einstellungen, Handykopplung und QR-Code lädt SchleimOS beim ersten Öffnen aus der installierten App.
+
+Wenn Fire OS die laufende App aus dem Speicher entfernt und die Sitzung später wiederherstellt, merkt sich SchleimOS die ausgewählte App oder die Kategorie und den Titel in der Mediathek. Die Home-Taste führt weiterhin zur Startseite. Suchtexte, PINs und Dialoge werden nicht wiederhergestellt.
+
 ## Schneller stöbern mit 4.0.1
 
 Auf der Startseite lädt SchleimOS die zweite Posterreihe im Hintergrund. Beim Scrollen haben die sichtbaren Titel Vorrang. Bleibst du stehen, bereitet die Mediathek bis zu zwei Reihen in deiner letzten Bewegungsrichtung vor. Im Datensparmodus entfällt das Vorladen.
@@ -61,6 +67,7 @@ node flows.cjs
 node tests-v3.cjs
 node tests/settings.cjs
 node tests/performance.cjs
+node tests/startup.cjs
 ```
 
 Für den Android-Build erwartet [build.ps1](build.ps1) diese lokalen Werkzeuge. Lege die entpackten Verzeichnisse unter `.tools/` ab.
