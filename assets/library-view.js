@@ -17,6 +17,8 @@
  let prefetch,step=1
  function anticipate(){
   clearTimeout(prefetch)
+  if(api.active&&!Details.active&&!SearchUI.active)
+   window.Details?.anticipate?.(browse&&!services()&&!waiting?items[index]:null)
   if(!window.Stick?.anticipate||!window.allowPreload||!browse||services())return
   const next=items[index+step]?.backdrop
   if(!next)return
@@ -71,6 +73,8 @@
   if(rapid||now-lastMove<150){
    if(!rapid){
     rapid=true
+    clearTimeout(prefetch)
+    window.Details?.anticipate?.(null)
     root.classList.add('shRapid')
     preview.freeze()
    }
@@ -114,7 +118,7 @@
     card.subtitle=[item.type,item.year,...genres,...providers.slice(0,3)].filter(Boolean).join('   ·   ')
    }
    const saved=Library.saved(item)
-   card.posterData=JSON.stringify([item.poster||'',item.title||'',detail.textContent,service.textContent,saved,Library.seen(item),!!config.contrast])
+   card.posterData=JSON.stringify([item.poster||'',item.title||'',detail.textContent,service.textContent,saved,Library.seen(item),!!config.contrast,card.subtitle])
    Library.posterBadge(card,item)
    if(mode()==='saved'||saved){
     if(!mark){
@@ -144,7 +148,7 @@
  // The image loader uses global catalogue indices. Keep its two visible
  // rows and up to two warm rows on each side, even for long watchlists.
  const cards=[],spares=[]
- let first=0,lastScroll=-1,slide,travel=0
+ let first=0,lastScroll=-1,slide,travel=0,nativeWindow=false
  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
  const cardAt=i=>cards[i-first]
  function stopSlide(){
@@ -199,8 +203,10 @@
    }
    return
   }
-  const start=Math.max(0,scroll-2)*5
-  const end=Math.min(items.length,(scroll+4)*5)
+  // Android already owns the reserve. Keep DOM hit targets for only
+  // the two rows on screen. grid().data supplies the rest directly.
+  const start=Math.max(0,scroll-(nativeWindow?0:2))*5
+  const end=Math.min(items.length,(scroll+(nativeWindow?2:4))*5)
   if(!refresh&&first===start&&first+cards.length===end)return
   if(refresh)first=start
   while(first<start&&cards.length){recycle(cards.shift());first++}
@@ -249,7 +255,9 @@
  function paint(){
   const row=Math.floor(index/columns())
   const scroll=services()?Math.max(0,Math.min(row,Math.ceil(items.length/4)-4)):row
-  const moved=scroll!==lastScroll
+  const native=!!(browse&&!services()&&GridFocus.owns?.(2))
+  const moved=scroll!==lastScroll||nativeWindow!==native
+  nativeWindow=native
   if(moved)scrollToRow(scroll)
   picked=highlight(picked,buttons[tab],'picked')
   const next=(!browse||!items.length)&&buttons[cursor]
@@ -319,6 +327,7 @@
    }
    if(items.length){
     lastScroll=-1
+    nativeWindow=!!(browse&&!services()&&GridFocus.owns?.(2))
     syncCards(Math.floor(index/columns()),true)
    }
    else clearCards()
@@ -350,6 +359,8 @@
   load()
  }
  function close(){
+  clearTimeout(prefetch)
+  window.Details?.anticipate?.(null)
   clearTimeout(catchUp);catchUp=null
   captionPending=false
   if(frame){cancelAnimationFrame(frame);frame=0}
@@ -359,7 +370,8 @@
   root.hidden=true;document.body.classList.remove('shelving')
   preview(null)
   if(posters)posters.clear()
-  items=[];waiting=false;clearCards();positions.clear()
+  if(items[index]&&!services())positions.set(mode(),{index,id:items[index].id})
+  items=[];waiting=false;clearCards()
   pending(false)
   SystemPanels.resume()
   if(typeof window.refreshHome==='function')window.refreshHome()

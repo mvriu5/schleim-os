@@ -1,8 +1,8 @@
 package de.schleimos.tv;
 
-/** Five-column app and poster grids. The top edge belongs to the WebView tabs. */
+/** Five-column app and poster grids. The top edge belongs to the category tabs. */
 final class GridNavigation {
-    static final int APPS=1, POSTERS=2, SEARCH=3, RELATED=4, SETTINGS=5, COLUMNS=5;
+    static final int APPS=1, POSTERS=2, SEARCH=3, RELATED=4, SETTINGS=5, NAV=6, COLUMNS=5;
 
     static int first(int kind,int index,int count){
         if(kind==RELATED)return Math.max(0,Math.min(index-2,count-5));
@@ -11,6 +11,13 @@ final class GridNavigation {
     }
 
     static int next(int kind,int index,int count,int key){
+        if(kind==NAV){
+            if(key==21)return (index+count-1)%count;
+            if(key==22)return (index+1)%count;
+            // Down may stay on this row when all apps are hidden. The web
+            // controller handles that case and any actual change of surface.
+            return index;
+        }
         if(kind==RELATED){
             if(key==19)return -1;
             if(key==20)return index;
@@ -45,6 +52,6 @@ final class GridNavigation {
     }
 
     static int interval(long heldMs) {
-        return heldMs>=1400 ? 48 : heldMs>=700 ? 65 : 90;
+        return heldMs>=1400 ? 44 : heldMs>=700 ? 60 : 80;
     }
 }

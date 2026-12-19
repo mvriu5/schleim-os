@@ -21,7 +21,10 @@ const Quality=(()=>{
   const body=document.body
   const lite=config.lite||mode==='eco'
   const cold=level>=2
-  if(previous<0||force||(previous>=2)!==cold)window.Stick?.pressure?.(cold||lite)
+  // A slow frame should pause effects, not discard the next rows. Android
+  // independently trims the cache when the OS reports memory pressure.
+  if(previous<0||force||(previous>=2)!==cold)
+   window.Stick?.pressure?.(lite||mode==='performance'||thermal>=2)
   const wasOff=Cinema.mode()==='off'
   const preload=!lite&&level===0
   const wasPreloading=window.allowPreload!==false

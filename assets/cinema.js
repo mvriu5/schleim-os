@@ -24,6 +24,7 @@
     const session=current
     if(!session)return
     current=null
+    if(session.slide)Stick.nativeSlide('')
     clearTimeout(session.timer)
     session.el.classList.remove('cinemaPaused','cinemaVideo')
     if(session.motion)session.motion.classList.remove('cinemaMotion')
@@ -79,6 +80,16 @@
   function scene(session){
     const url=session.urls.shift()
     if(!url)return
+    if(window.Stick?.nativeSlide&&session.el.classList.contains('td-art')&&GridFocus.owns?.(4)){
+      session.slide=true
+      Stick.nativeSlide(url)
+      after(session,7800,()=>{
+        Stick.nativeSlide('')
+        session.slide=false
+        if(session.urls.length)after(session,1350,scene)
+      })
+      return
+    }
     const img=session.extra=new Image()
     img.alt='';img.decoding='async';img.fetchPriority='low'
     img.referrerPolicy='no-referrer'

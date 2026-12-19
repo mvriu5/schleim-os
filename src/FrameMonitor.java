@@ -9,7 +9,7 @@ import android.view.FrameMetrics;
 import android.view.Window;
 import java.util.function.BiConsumer;
 
-/** Samples only frames already drawn by Android. The WebView sees state changes only. */
+/** Samples only frames already drawn by Android. Only changes reach the controller. */
 final class FrameMonitor {
     private final Window window;
     private final BiConsumer<Integer,Integer> report;

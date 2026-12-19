@@ -7,12 +7,14 @@ const GridFocus=(()=>{
  let grid=0,selected=-1,count=0,geometry
  let row,serial=0,nativeRows=false,canvas=false
  const extended=!!bridge.gridWindow
- function owns(kind){return canvas&&extended&&kind!==5}
+ function owns(kind){return canvas&&extended&&kind>=1&&kind<=4}
  function describe(item){
   const providers=Library.serviceNames(item)
+  const genres=Array.isArray(item.genres)?item.genres.slice(0,2):[]
   return JSON.stringify([item.poster||'',item.title||'',[item.type,item.year].filter(Boolean).join(' · '),
    providers.length?providers[0]+(providers.length>1?' +'+(providers.length-1):''):'Kein Angebot',
-   Library.saved(item),Library.seen(item),!!config.contrast])
+   Library.saved(item),Library.seen(item),!!config.contrast,
+   [item.type,item.year,...genres,...providers.slice(0,3)].filter(Boolean).join('   ·   ')])
  }
  function release(){
   if(!row)return
@@ -97,6 +99,7 @@ const GridFocus=(()=>{
   release()
   nativeRows=enabled
   canvas=enabled&&!!bridge.nativePosterGrid?.()
+  root.classList.toggle('nativeCaption',!!bridge.topNav&&owns(2))
   rebind()
  }
  function current(){
@@ -106,7 +109,11 @@ const GridFocus=(()=>{
   if(Details.active)return owns(4)&&Details.grid?.()||null
   if(SearchUI.active)return owns(3)&&SearchUI.grid?.()||null
   if(Shelf.active)return Shelf.grid()
-  if(apps&&nav<0&&visible[pos])return {kind:1,index:pos,size:visible.length,items:visible,
+  if(nav>=0&&bridge.topNav)return {kind:6,index:nav,size:navIds().length}
+  if(apps&&nav<0&&visible[pos])return appState()
+ }
+ function appState(){
+  return {kind:1,index:pos,size:visible.length,items:visible,
    data:i=>JSON.stringify([visible[i].id,visible[i].name,!!visible[i].banner,visible[i].revision])}
  }
  function measure(kind){
@@ -137,8 +144,40 @@ const GridFocus=(()=>{
   return [x-w*(scale-1)/2,y-h*(scale-1)/2-(app?0:screen*.001),w*scale,h*scale,
    dx,app?h+parseFloat(css.marginBottom):0,scale*parseFloat(css.borderTopLeftRadius)].map(n=>n/screen)
  }
+ let lastPage='',appBar
+ function barGeometry(){
+  const host=document.querySelector('nav'),box=host.getBoundingClientRect()
+  const unit=document.body.getBoundingClientRect().width
+  if(!box.width||!unit)return
+  return navIds().map(id=>{
+   const el=document.getElementById(id)
+   return [(box.left+host.clientLeft+el.offsetLeft)/unit,(box.top+host.clientTop+el.offsetTop)/unit,
+    el.offsetWidth/unit,el.offsetHeight/unit,el.textContent,
+    ['find','saved','apps','cast','backHome','browser','store','gear'].indexOf(id)]
+  })
+ }
+ function page(state){
+  if(!bridge.nativePage)return
+  const allowed=owns(1)&&!document.hidden&&!root.matches('.orbiting,.tvPaused')&&!edit&&!Safety.active&&
+   !Pairing.active&&!QuickMenu.active&&!SystemPanels.active&&!TVSettings.active&&!document.getElementById('safeNotice')?.isConnected
+  let data
+  if(allowed&&Details.active)data=Details.scene()
+  else if(allowed&&apps&&!SearchUI.active&&!Shelf.active){
+   if(!appBar)appBar=barGeometry()
+   if(appBar)data={apps:true,bar:appBar,nav:state?.kind===6,empty:visible.length?'':document.querySelector('#grid').textContent,
+    time:document.querySelector('#clock').textContent,date:document.querySelector('#date').textContent,
+    scene:config.scene,light:root.dataset.light,stars:!document.querySelector('#starlight')?.hidden}
+  }else appBar=null
+  let json=data?JSON.stringify(data):''
+  if(json.length>262144)json=''
+  if(json===lastPage)return
+  lastPage=json
+  root.toggleAttribute('data-native-page',!!json)
+  bridge.nativePage(json)
+ }
  function sync(){
   const state=current()
+  page(state)
   if(!state){
    if(grid){
     release()
@@ -149,6 +188,27 @@ const GridFocus=(()=>{
    return
   }
   const {kind,index,size}=state
+  if(kind===6){
+   if(!apps&&(index===1||index===2))Spotlight.prepareApps?.()
+   const keep=!!(apps&&owns(1)&&visible[pos])
+   if(keep&&(row?.kind!==1||row.items!==visible)){
+    const box=measure(1)
+    if(!box)return
+    bridge.gridFocus(1,pos,visible.length,false,...box)
+    publish(appState())
+    geometry=null
+   }
+   if(!keep)release()
+   if(grid===kind&&selected===index&&count===size&&geometry)return
+   if(grid!==kind||count!==size||!geometry){
+    geometry=JSON.stringify(apps&&appBar||barGeometry())
+    if(!geometry)return
+   }
+   grid=kind;selected=index;count=size
+   root.dataset.nativeGrid='6'
+   bridge.topNav(index,geometry,config.motion&&Quality.level<2&&!SceneMotion.reduced.matches,keep)
+   return
+  }
   if(grid===kind&&selected===index&&count===size&&geometry){
    if(nativeRows)publish(state)
    return
@@ -172,11 +232,12 @@ const GridFocus=(()=>{
   selected=to
   return true
  }
- const rebind=()=>{geometry=null;release();sync()}
+ const rebind=()=>{lastPage=null;appBar=null;geometry=null;release();sync()}
  function motionChanged(){selected=-1;sync()}
  function start(){
   nativeRows=!!bridge.nativePosters?.()
   canvas=nativeRows&&!!bridge.nativePosterGrid?.()
+  root.classList.toggle('nativeCaption',!!bridge.topNav&&owns(2))
   SceneMotion.watch(sync)
   window.addEventListener('resize',rebind)
   SceneMotion.reduced.addListener(rebind)

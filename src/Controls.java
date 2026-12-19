@@ -21,6 +21,7 @@ final class Controls {
     private final Handler timer = new Handler(Looper.getMainLooper());
     private int confirmKey, confirmDevice, accent, direction, stickDevice;
     private long confirmStart, lastArrow, stickStart;
+    private int lastDirection;
     private final java.util.function.BooleanSupplier inGrid;
     private boolean held, secondary;
     private float wheel;
@@ -107,12 +108,13 @@ final class Controls {
             if (arrow) {
                 if (direction == code && event.getDeviceId() == stickDevice) return true;
                 // Never throttle separate taps. Drop stale auto-repeats after a busy frame
-                // instead of posting a burst of navigation and sound calls to the WebView.
+                // instead of posting a burst of navigation and sound commands.
                 long now = SystemClock.uptimeMillis();
                 long delay=repeatDelay(event.getEventTime()-event.getDownTime());
-                if (event.getRepeatCount() > 0 &&
-                        (now - lastArrow < delay || now - event.getEventTime() > 2*delay)) return true;
-                lastArrow = now;
+                if (event.getRepeatCount() > 0 && (now-event.getEventTime()>2*delay ||
+                        (code==lastDirection && event.getEventTime()-lastArrow < delay))) return true;
+                lastDirection=code;
+                lastArrow = event.getEventTime();
             }
             if (event.getRepeatCount() == 0 || arrow || code == KEYCODE_DEL) command(code);
             return true;

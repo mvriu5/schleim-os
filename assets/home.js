@@ -15,12 +15,15 @@ function save(){
  if(tv)tv.save(json)
  else try{localStorage.schleim=json}catch(e){}
 }
+let clockDay
 function time(){
- let d=new Date()
- $('#clock').textContent=d.toTimeString().slice(0,5)
+ const d=new Date(),clock=$('#clock'),minute=d.toTimeString().slice(0,5)
+ if(clock.textContent!==minute)clock.textContent=minute
+ if(clockDay===d.toDateString())return
  $('#date').textContent=d.toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long'})
+ clockDay=d.toDateString()
 }
-setInterval(()=>{if(apps&&!document.hidden)time()},15000)
+setInterval(()=>{if(apps&&!document.hidden){time();GridFocus.sync()}},15000)
 
 const homeNav=['find','saved','apps','cast','gear'],appNav=['backHome','browser','store','gear']
 const navIds=()=>apps?appNav:homeNav
@@ -45,6 +48,7 @@ function refresh(){
  all.sort((a,b)=>ranks.get(a)-ranks.get(b)||a.name.localeCompare(b.name))
  if(panel==='apps')row=Math.min(row,all.length)
  visible=all.filter(a=>!config.hidden.includes(a.id))
+ Spotlight.prepareApps?.()
  if(restoreApp!=null&&all.length){
   pos=Math.max(0,visible.findIndex(a=>a.id===restoreApp))
   restoreApp=null
@@ -93,7 +97,7 @@ async function refreshHome(){
   titles=results
   snapshotScope=undefined
   saveHome()
-  if(same){Spotlight.update();resumeCinema()}
+  if(same){Spotlight.update();resumeCinema();SearchUI.warmHome(titles)}
   else {Spotlight.show(titles);SearchUI.warmHome(titles)}
   $('#intro').classList.add('skip')
   Spotlight.focus(nav<0?hero:-1)
@@ -114,15 +118,27 @@ function element(parent,cls,label){
  const el=document.createElement('div')
  el.className=cls;el.textContent=label||'';parent.appendChild(el);return el
 }
+let appTiles=[],nativeTiles=false,appPosition
 function render(){
  document.body.classList.toggle('open',edit)
- visible=all.filter(a=>!config.hidden.includes(a.id))
+ const list=all.filter(a=>!config.hidden.includes(a.id))
+ const native=!!GridFocus.owns?.(1)&&(nav<0||!!tv?.topNav)
+ const reuse=list.length&&native===nativeTiles&&list.length===appTiles.length&&
+  list.every((app,i)=>app===appTiles[i])
+ visible=reuse?appTiles:list
  if(!visible.length)nav=3
  pos=Math.max(0,Math.min(pos,visible.length-1))
+ if(reuse){
+  focusTile()
+  if(edit)options()
+  return
+ }
+ nativeTiles=native
+ appTiles=visible
  const grid=$('#grid');grid.textContent=''
  visible.forEach((app,i)=>{
   const tile=element(grid,'tile')
-  if(GridFocus.owns?.(1)&&nav<0){
+  if(native){
    tile.setAttribute('aria-label',app.name)
    tile.textContent=app.name
    tile.onclick=()=>{nav=-1;pos=i;key(23)}
@@ -153,7 +169,7 @@ function render(){
 let focusedTile,appScroll=-1
 function focusTile(){
  const current=nav<0?visible[pos]:null
- if(!current&&GridFocus.owns?.(1)&&$('#grid .tile[aria-label]')&&visible.length){
+ if(!current&&nativeTiles&&!tv?.topNav&&visible.length){
   render();return
  }
  const last=focusedTile,next=current?$('#grid').children[pos]:null
@@ -178,7 +194,7 @@ function paint(){
   focusedNav?.classList.remove('focus')
   next?.classList.add('focus')
   focusedNav=next
-  if(next)Lens.move(next)
+  if(next&&!tv?.topNav)Lens.move(next)
  }
  if(apps)focusTile()
  else Spotlight.focus(nav<0?hero:-1)
@@ -187,8 +203,16 @@ function paint(){
 function showApps(value){
  apps=value
  document.body.classList.toggle('apps',apps)
- if(apps){Cinema.stop();time();nav=-1;pos=0;render()}
- else {restoreApp=null;nav=2;$('#grid').textContent='';refreshHome()}
+ if(apps){
+  Cinema.stop();time();nav=-1
+  pos=Math.max(0,visible.findIndex(a=>a.id===appPosition))
+  render()
+ }else{
+  appPosition=visible[pos]?.id
+  restoreApp=null;nav=2
+  if(!nativeTiles){$('#grid').textContent='';appTiles=[]}
+  refreshHome()
+ }
  paint()
 }
 function openNav(id){
@@ -401,15 +425,15 @@ function resumeHome(returning,hdmiLost,updated,rotate){
   Ambient.resume()
   if(!returning)Ambient.activity()
  }
- if(apps)time()
  GridFocus.rebind?.()
- requestAnimationFrame(()=>{
-  if(document.hidden)return
+ requestAnimationFrame(()=>requestAnimationFrame(()=>{
+  if(document.hidden||document.documentElement.classList.contains('tvPaused'))return
+  if(apps)time()
   if(updated)refresh()
   if(SystemPanels.active)SystemPanels.refresh()
   if(!hdmiLost)resumeCinema()
   if(rotate&&!apps&&!Shelf.active&&!Details.active&&!SearchUI.active)nextScene()
- })
+ }))
 }
 function phoneSearch(q){
  if(Pairing.active)return
@@ -463,7 +487,8 @@ function key(k,nativeSound=false,kind,from,to,size){
   return
  }
  if(nav>=0){
-  if(k===21||k===22)nav=(nav+(k===21?-1:1)+navIds().length)%navIds().length
+  if((k===21||k===22)&&GridFocus.accept(kind,from,to,size))nav=to
+  else if(k===21||k===22)nav=(nav+(k===21?-1:1)+navIds().length)%navIds().length
   if(k===20&&(!apps||visible.length))nav=-1
   if(k===23){openNav(navIds()[nav]);return}
  }else if(!apps){

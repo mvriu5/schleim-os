@@ -3,6 +3,21 @@
   root.id = 'spotlight'
   document.body.appendChild(root)
   let revision=0,signature=''
+  let appTimer
+  function prepareApps(){
+    if(!GridFocus.owns?.(1)||!window.Stick?.warmApps||!visible.length||apps)return
+    clearTimeout(appTimer)
+    const approaching=nav>=1&&nav<=2
+    appTimer=setTimeout(()=>{
+      if(apps||Shelf.active||Details.active||SearchUI.active||TVSettings.active||edit||
+         document.hidden||document.documentElement.matches('.orbiting,.tvPaused'))return
+      // These banners are local, but still avoid decoding under pressure.
+      if(!approaching&&!window.allowPreload)return
+      Stick.warmSky?.(config.scene)
+      const entries=visible.slice(0,10).map(a=>JSON.stringify([a.id,a.name,!!a.banner,a.revision]))
+      if(entries.length)Stick.warmApps(entries.join('\n'))
+    },approaching?0:280)
+  }
   function imageReady(id,index,ok){
     if(id!==revision||!cards[index])return
     cards[index].card.classList.toggle('nativeImage',ok)
@@ -173,5 +188,5 @@
     update()
     focus(selected)
   }
-  window.Spotlight = {imageReady,show,focus,problem,update}
+  window.Spotlight = {imageReady,show,focus,problem,update,prepareApps}
 })()

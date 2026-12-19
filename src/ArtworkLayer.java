@@ -7,13 +7,11 @@ import android.os.SystemClock;
 import android.view.View;
 import java.io.InputStream;
 import java.util.concurrent.*;
-import java.util.function.Consumer;
 import org.json.JSONArray;
 
-/** Below the transparent areas of the browser. Text, controls and badges stay in HTML. */
+/** Cached artwork underneath the native launcher. */
 final class ArtworkLayer extends View {
     private final MediaCache media;
-    private final Consumer<String> callback;
     private final ThreadPoolExecutor work=new ThreadPoolExecutor(2,2,4,TimeUnit.SECONDS,
         new ArrayBlockingQueue<>(10),new ThreadPoolExecutor.DiscardOldestPolicy());
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
@@ -26,12 +24,12 @@ final class ArtworkLayer extends View {
     private Bitmap previous,current;
     private String address;
     private long start;
-    private boolean paused;
+    private boolean paused,hero;
+    void hero(boolean value){if(hero!=value){hero=value;invalidate();}}
 
-    ArtworkLayer(Context context,MediaCache media,Consumer<String> callback){
+    ArtworkLayer(Context context,MediaCache media){
         super(context);
         this.media=media;
-        this.callback=callback;
         work.allowCoreThreadTimeOut(true);
         ColorMatrix color=new ColorMatrix();
         color.setSaturation(.55f);
@@ -42,7 +40,7 @@ final class ArtworkLayer extends View {
         return null;
     }
     private Bitmap read(String url,int width){
-        try(InputStream input=media.image(Uri.parse(url)).getData()){
+        try(InputStream input=media.image(Uri.parse(url))){
             BitmapFactory.Options o=new BitmapFactory.Options();
             o.inSampleSize=url.contains("/s1440/")&&width<=720?2:1;
             Bitmap b=BitmapFactory.decodeStream(input,null,o);
@@ -83,7 +81,6 @@ final class ArtworkLayer extends View {
     }
     private void loaded(int token,int slot,boolean ok){
         if(ok)invalidate();
-        callback.accept("Spotlight.imageReady("+token+","+slot+","+ok+")");
     }
     void backdrop(int token,String url,boolean motion){
         shot=token;
@@ -92,7 +89,7 @@ final class ArtworkLayer extends View {
             if(token==0){current=null;address=null;}
             invalidate();return;
         }
-        if(url.equals(address)&&current!=null){invalidate();ready(token,true);return;}
+        if(url.equals(address)&&current!=null){invalidate();return;}
         int width=Math.round(getWidth()*.63f);
         work.execute(()->{
             if(shot!=token)return;
@@ -105,12 +102,8 @@ final class ArtworkLayer extends View {
                     start=previous!=null?SystemClock.uptimeMillis():0;
                     invalidate();
                 }
-                ready(token,next!=null);
             });
         });
-    }
-    private void ready(int token,boolean ok){
-        callback.accept("Shelf.sceneReady("+token+","+ok+")");
     }
     void pause(boolean value){
         paused=value;
@@ -124,7 +117,7 @@ final class ArtworkLayer extends View {
     }
     void destroy(){row=shot=-1;work.shutdownNow();}
     private void drawScene(Canvas c,Bitmap b,float w,int alpha){
-        rect.set(w*.37f,0,w,w*.34f);
+        rect.set(w*(hero?.26f:.37f),0,w,w*(hero?.41625f:.34f));
         paint.setAlpha(alpha);
         c.drawBitmap(b,null,rect,paint);
     }
@@ -133,7 +126,7 @@ final class ArtworkLayer extends View {
         c.drawColor(0xff090a0f);
         if(current!=null&&shot!=0){
             c.save();
-            c.clipRect(.37f*w,0,w,.34f*w);
+            c.clipRect((hero?.26f:.37f)*w,0,w,(hero?.3808f:.34f)*w);
             float t=start==0?1:Math.min(1,(SystemClock.uptimeMillis()-start)/260f);
             if(t<1&&previous!=null){
                 drawScene(c,previous,w,255);
@@ -141,7 +134,7 @@ final class ArtworkLayer extends View {
             }else previous=null;
             drawScene(c,current,w,Math.round(255*t*t*(3-2*t)));
             c.restore();
-            return;
+            if(!hero)return;
         }
         paint.setAlpha(255);
         for(int i=0;i<5;i++){

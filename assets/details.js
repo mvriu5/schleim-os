@@ -19,13 +19,68 @@
  }
  const history=[]
  let item,offers,rows,level,which,overlay,track,saveBtn,rateBtn,seenBtn,seenMark,closing,related,nearby
- let warmRelated,lastArt,artTimer
+ let warmRelated,lastArt,artTimer,prepared,expiry
+ function discard(){
+  clearTimeout(expiry)
+  prepared=null
+  view.textContent=''
+  item=overlay=offers=rows=track=saveBtn=rateBtn=seenBtn=seenMark=nearby=focusedControl=null
+ }
+ function retain(){
+  prepared={width:innerWidth,height:innerHeight}
+  clearTimeout(expiry)
+  expiry=setTimeout(discard,12000)
+ }
+ function matches(value,ranked){
+  return prepared&&item===value&&offers===ranked&&prepared.width===innerWidth&&prepared.height===innerHeight
+ }
+ let failed=false
+ let serial=0,nativeId=0,prediction,prepTimer,relatedTimer
+ const native=window.Stick
+ const supportsNative=()=>native?.detailImage&&GridFocus.owns?.(4)
+ function anticipate(value){
+  clearTimeout(prepTimer)
+  prediction=null
+  if(!value||!supportsNative()||window.configLite)return
+  prepTimer=setTimeout(()=>{
+   if(document.hidden||api.active||SceneMotion.blocked()||!window.allowPreload)return
+   prediction={value,items:lib().cachedSimilar(value)}
+   const ranked=lib().offers(value)
+   if(!matches(value,ranked)){
+    discard()
+    item=value
+    offers=ranked
+    // Measure the one predicted title offscreen without starting playback or moving focus.
+    view.classList.add('preparing')
+    try{build();retain()}finally{view.classList.remove('preparing')}
+   }else retain()
+   if(valid(value.backdrop))native.detailImage(-(++serial),value.backdrop,false)
+  },325)
+ }
+ function imageReady(id,ok){
+  if(!api.active||nativeId!==id)return
+  if(ok){
+   document.body.classList.add('nativeDetail')
+  }else{
+   nativeId=0
+   native.detailImage(0,'',false)
+   failed=true
+   artwork(view.querySelector('.td-art'),true)
+   GridFocus.sync()
+  }
+ }
  const lib=()=>window.Library
  const ready=o=>o.installed
  const valid=s=>/^https:\/\/images\.justwatch\.com\//i.test(s)
  const limit=(v,min,max)=>Math.max(min,Math.min(v,max))
- function artwork(art){
-  if(art.firstChild)return
+ function artwork(art,fallback=false){
+  if(art.firstChild||nativeId)return
+  if(!fallback&&!failed&&valid(item.backdrop)&&supportsNative()){
+   nativeId=++serial
+   native.detailImage(nativeId,item.backdrop,false)
+   return
+  }
+  if(native?.nativePage&&supportsNative())return
   const url=valid(item.backdrop)?item.backdrop:item.poster
   if(!valid(url))return
   if(lastArt&&lastArt.src===url&&lastArt.lite===!!window.configLite){
@@ -53,6 +108,10 @@
  }
  // Keep one decoded hero for a brief return visit, never a page per title.
  function trim(){
+  if(prepared)discard()
+  clearTimeout(prepTimer)
+  clearTimeout(relatedTimer)
+  prediction=null
   clearTimeout(artTimer)
   lastArt=warmRelated=null
  }
@@ -105,6 +164,7 @@
   label(seenBtn,seen?'check':'eye','Gesehen')
   seenBtn.setAttribute('aria-pressed',String(seen))
   seenMark.hidden=!seen
+  if(api.active&&native?.nativePage)queueMicrotask(GridFocus.sync)
  }
  function refresh(){
   if(!api.active)return
@@ -129,7 +189,7 @@
  }
  function info(title,copy){
   const box=panel(title)
-  node(box,'copy',copy)
+  node(box,'copy',copy).onscroll=GridFocus.sync
   label(control(box,'action',4,dismiss),null,'Schließen')
   focus(4,0)
  }
@@ -236,6 +296,7 @@
  }
  async function openRelated(){
   if(related)return
+  clearTimeout(relatedTimer)
   window.Cinema?.stop()
   const old=focusedControl
   focusedControl=null
@@ -252,14 +313,19 @@
   }
   warmRelated=null
   const root=node(view,'related')
-  const state=related={root,preview:lib().preview(root),live:new Map()}
+  const state=related={root,preview:native?.nativePage&&supportsNative()?()=>{}:lib().preview(root),live:new Map()}
   const link=node(root,'origin')
   icon(link,'up')
   node(link,'label','Ähnlich wie „'+item.title+'“')
   link.onclick=leaveRelated
-  const status=node(root,'message','Ähnliche Titel werden geladen …')
-  status.setAttribute('role','status')
+  if(!nearby&&supportsNative()){
+   const cached=lib().cachedSimilar(item)
+   if(cached.length)nearby=cached
+  }
   if(!nearby){
+   const status=node(root,'message','Ähnliche Titel werden geladen …')
+   GridFocus.sync()
+   status.setAttribute('role','status')
    let values
    try{values=await lib().similar(item)}catch(e){}
    if(state!==related)return
@@ -271,8 +337,8 @@
     return
    }
    nearby=values
+   status.remove()
   }
-  status.remove()
   const lead=node(root,'lead')
   state.title=node(lead,'relatedTitle')
   state.facts=node(lead,'relatedFacts')
@@ -324,18 +390,49 @@
  }
  function show(value,previous){
   if(api.active)clear()
+  clearTimeout(prepTimer)
+  failed=false
+  const ranked=lib().offers(value)||[]
+  const reuse=!previous&&matches(value,ranked)
+  if(prepared&&!reuse)discard()
+  clearTimeout(expiry)
+  prepared=null
   item=value
-  offers=lib().offers(item)||[]
-  nearby=previous?.nearby
-  rows=[[],[],[],[],[]]
+  offers=ranked
+  nearby=previous?.nearby||(prediction?.value===item&&prediction.items.length?prediction.items:null)
+  prediction=null
+  if(!previous&&supportsNative()&&window.allowPreload&&!window.configLite){
+   const ticket=++serial
+   relatedTimer=setTimeout(async()=>{
+    if(document.hidden||SceneMotion.blocked()||!window.allowPreload||related||overlay)return
+    try{
+     const items=await lib().similar(value)
+     if(api.active&&item===value&&!related&&ticket===relatedTimerId&&items.length)nearby=items
+    }catch(e){}
+   },500)
+   relatedTimerId=ticket
+  }
   which=previous?.which||[0,0,0,0,0]
   api.active=true
-  GridFocus.sync()
   view.hidden=false
+  if(reuse){
+   update()
+   if(track){track.style.transform='';separators(0)}
+   artwork(view.querySelector('.td-art'))
+  }else build(!previous)
+  if(previous){
+   if(offers.length)focus(2,which[2])
+   openRelated()
+  }else{
+   focus(1,0)
+   playPreview()
+  }
+ }
+ function build(display=false){
+  rows=[[],[],[],[],[]]
   view.setAttribute('aria-label',item.title)
   const art=node(view,'art')
-  // Returning from a nested title initially shows only the related row.
-  if(!previous)artwork(art)
+  if(display)artwork(art)
   const backButton=control(view,'back',0,back)
   icon(backButton,'back')
   backButton.setAttribute('aria-label','Zurück')
@@ -377,15 +474,15 @@
    const text=actions.querySelector('.td-label')
    if(text.scrollWidth>text.clientWidth+1)label(actions.firstChild,'play','In App öffnen')
   }
-  if(previous){
-   if(offers.length)focus(2,which[2])
-   openRelated()
-  }else{
-   focus(1,0)
-   playPreview()
-  }
  }
- function clear(){
+ function clear(keep=false){
+  clearTimeout(relatedTimer)
+  relatedTimerId=0
+  if(nativeId){
+   nativeId=0
+   document.body.classList.remove('nativeDetail')
+   native.detailImage(0,'',false)
+  }
   window.Cinema?.stop()
   removeRelated()
   const pic=view.querySelector('.td-art > img')
@@ -396,15 +493,19 @@
    pic.remove()
    artTimer=setTimeout(()=>{lastArt=null},12000)
   }
-  view.textContent=''
-  item=overlay=offers=rows=track=saveBtn=rateBtn=seenBtn=seenMark=nearby=null
+  if(keep){
+   focusedControl?.classList.remove('td-current')
+   focusedControl=nearby=null
+   retain()
+  }else discard()
  }
  function close(){
   if(!api.active)return
   api.active=false
   view.hidden=true
+  const keep=supportsNative()&&!overlay&&!related&&!history.length&&!document.hidden&&!window.configLite
   history.length=0
-  clear()
+  clear(keep)
   warmRelated=null
   lib().onDetailsClosed()
   GridFocus.sync()
@@ -435,9 +536,31 @@
    else focus(level+1,which[level+1])
   }
  }
+ // The DOM remains the accessible input map. Android lays out and draws the scene.
+ function scene(){
+  const text=name=>view.querySelector('.td-'+name)?.textContent||''
+  const state={title:item.title,failed,art:valid(item.backdrop)?item.backdrop:"",poster:item.poster,y:level,x:which[level],seen:!seenMark.hidden}
+  if(related){
+   const selected=nearby?.[which[3]]
+   const start=Math.max(0,related.start||0)
+   return {...state,related:true,art:selected?.backdrop,poster:selected?.poster,
+    message:related.root.querySelector('.td-message')?.firstChild?.textContent,retry:!!rows[3].length,
+    name:text('relatedTitle'),facts:text('relatedFacts'),summary:text('relatedSummary'),
+    cards:nearby?.slice(start,start+5).map(v=>[v.title,[v.type,v.year].filter(Boolean).join(' · ')])}
+  }
+  const action=el=>[el.dataset.glyph,el.getAttribute('aria-label')]
+  const start=limit(which[2]-2,0,Math.max(0,offers.length-4))
+  return {...state,type:item.type,facts:text('facts'),score:text('value'),summary:item.synopsis,
+   actions:rows[1].map(action),start,offers:rows[2].slice(start,start+4).map(el=>[
+    el.querySelector('.td-provider').textContent,el.querySelector('.td-kind').textContent,
+    el.querySelector('.ic-arrow')?'arrow':'info']),
+   sheet:overlay?.querySelector('.td-heading').textContent,copy:text('copy'),
+   scroll:overlay?.querySelector('.td-copy')?.scrollTop/innerWidth||0,remove:rows[4].length===6}
+ }
  function grid(){
   if(level!==3||!related||overlay||!nearby?.[which[3]])return null
   return {kind:4,index:which[3],items:nearby,size:nearby.length,data:i=>GridFocus.describe(nearby[i])}
  }
- const api=window.Details={open,close,key,current,refresh,trim,grid,resumeCinema:playPreview,active:false}
+ let relatedTimerId=0
+ const api=window.Details={anticipate,imageReady,open,close,key,current,refresh,trim,grid,scene,resumeCinema:playPreview,active:false}
 })()

@@ -2,7 +2,6 @@ package de.schleimos.tv;
 
 import android.graphics.BitmapFactory;
 import android.net.Uri;
-import android.webkit.WebResourceResponse;
 import java.io.*;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -36,10 +35,7 @@ final class MediaCache {
         final byte[] bytes;
         final String type;
         Art(byte[] bytes,String type){this.bytes=bytes;this.type=type;}
-        WebResourceResponse response(){
-            return new WebResourceResponse(type,null,200,"OK",
-                Collections.singletonMap("Cache-Control","no-store"),new ByteArrayInputStream(bytes));
-        }
+        ByteArrayInputStream stream(){return new ByteArrayInputStream(bytes);}
     }
     // Poster writes reuse the same bytes as the hot cache. Keep a short bounded
     // queue and apply backpressure on slower flash rather than growing RAM.
@@ -157,14 +153,21 @@ final class MediaCache {
         }catch(Exception e){throw new IllegalStateException(e);}
     }
 
-    private static WebResourceResponse failed(){
-        return new WebResourceResponse("text/plain","UTF-8",404,"Not Found",
-            Collections.singletonMap("Cache-Control","no-store"),new ByteArrayInputStream(new byte[0]));
-    }
+    private static ByteArrayInputStream failed(){return new ByteArrayInputStream(new byte[0]);}
     private static String small(String address){
         return address.replace("/s332/","/s166/").replace("/s1440/","/s640/");
     }
-    WebResourceResponse image(Uri u){
+    // The first native frame must never start a connection or join an in-flight download.
+    byte[] cachedArtwork(String url){
+        if(url==null||url.length()>1024||!ART.matcher(url).matches())return null;
+        String address=lite?small(url):url;
+        int limit=address.contains("/poster/")?POSTER_LIMIT:IMAGE_LIMIT;
+        byte[] bytes=images.get(keyFor(address),Long.MAX_VALUE,limit);
+        if(bytes==null&&!small(address).equals(address))
+            bytes=images.get(keyFor(small(address)),Long.MAX_VALUE,limit);
+        return bytes;
+    }
+    ByteArrayInputStream image(Uri u){
         String raw=u==null?"":u.toString();
         if(raw.length()>1024||!ART.matcher(raw).matches())return failed();
         requests.incrementAndGet();
@@ -173,7 +176,7 @@ final class MediaCache {
         boolean owner;
         synchronized(recent){
             Art cached=recent.get(address);
-            if(cached!=null){hits.incrementAndGet();return cached.response();}
+            if(cached!=null){hits.incrementAndGet();return cached.stream();}
             task=loads.get(address);
             owner=task==null;
             if(owner){
@@ -188,7 +191,7 @@ final class MediaCache {
             Art result=task.get();
             if(result==null)return failed();
             if(!owner)hits.incrementAndGet();
-            return result.response();
+            return result.stream();
         }catch(InterruptedException interrupted){
             Thread.currentThread().interrupt();return failed();
         }catch(ExecutionException unavailable){return failed();}

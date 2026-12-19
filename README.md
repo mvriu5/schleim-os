@@ -27,6 +27,35 @@ Wähle unter **Einstellungen → SchleimOS → Meine Dienste** deine Anbieter. O
 
 [Handy als Fernbedienung](Anleitung.md#handy-als-fernbedienung) · [Bluetooth und Controller](Anleitung.md#bluetooth-und-eingabe) · [Bildschirm spiegeln](Anleitung.md#bildschirm-spiegeln) · [Weltraumszenen](Weltraum/Alle.mp4)
 
+## Native TV-Oberfläche ab 6.0.0
+
+Android zeichnet alle TV-Ansichten und verarbeitet Tastendrücke, Maus und Handy-Eingaben direkt. Der Launcher braucht keine WebView. Die APK enthält als einzige HTML-Datei die Fernbedienung für den Browser auf dem Handy. Der TV öffnet ausgewählte Trailer in einer externen App. Im Launcher bleiben die Szenenbilder erhalten.
+
+Die Tests `./tests/native-package.ps1` und `node tests/pair-code.cjs` prüfen das gebaute Paket und die QR-Codes. Für eine Messung mit installiertem Build und geladenem Katalog dient `node tests/stick.cjs <IP>:5555`. Der [Messbericht](Messung.md) erklärt die Messpunkte.
+
+<details>
+<summary>Entwicklung bis 5.9.0 und frühere WebView-Architektur</summary>
+
+## Native Ansichten mit 5.9.0
+
+Auf dem Fire TV zeichnet Android die App-Übersicht und die Filmdetails einschließlich Text, Anbieterleiste, Bewertungsdialog und ähnlichen Titeln. Die App-Übersicht verwendet die lokalen Weltraumbilder und das Symbolset des Launchers. Die WebView behält unsichtbar die Eingabeziele, Beschriftungen und Aktionslogik. Das native Raster und die Auswahl werden mit der Android-Ansicht eingeblendet. Beim Zurückgehen bleibt sie bis zur Zeichenfreigabe der nächsten Seite stehen.
+
+Abweichende Renderer, Browser und übergeordnete Menüs nutzen weiterhin die Weboberfläche. Eine aktivierte Videovorschau läuft wie bisher im separaten Player.
+
+## Navigation und Start mit 5.8.0
+
+Nach einer kurzen Pause auf einem Film kann SchleimOS die Bedienelemente der Detailansicht im Hintergrund vorbereiten. Beim Zurückgehen bleibt höchstens eine Ansicht für zwölf Sekunden erhalten. Ein Titelwechsel, geänderte Anbieter, eine andere Fenstergröße oder eine Speicherwarnung verwerfen die vorbereitete Ansicht. Merkliste, Bewertung und Gesehen-Status werden beim Öffnen aktualisiert.
+
+Auf Geräten mit bis zu 1280 Bildpunkten Breite verwendet das native Raster Filmkarten mit 240 × 360 Pixeln. Eine Karte belegt damit rund 338 KiB statt 600 KiB. Für größere Bildschirme bleiben es 320 × 480 Pixel. Die WebView nutzt die Hardwarebeschleunigung des Fensters ohne zusätzliche Vollbildfläche.
+
+Beim Kaltstart zeichnet Android zuerst die Startansicht. Sie nutzt ausschließlich lokal gespeicherte Bilder und Titel der ausgewählten Dienste. Während die WebView startet, reagiert die obere Leiste auf Richtungstasten. Die Auswahl eines Menüpunkts wird nach der Initialisierung übernommen. Die Startvorschau startet keine Wiedergabe und ändert deine Merkliste nicht.
+
+Android zeichnet die obere Auswahlleiste, die Titel und Metadaten über dem Filmraster und die Hintergrundbilder in der Suche und in den Filmdetails. Die WebView behält die Bedienelemente der Detailansicht und die zugänglichen Texte. Beim Wechsel in die obere Leiste bleibt das App-Raster stehen. Beim Zurückgehen merkt sich der Launcher die ausgewählte App und den Titel pro Kategorie.
+
+Im Profil Balanced kann SchleimOS die ersten zehn Apps und bis zu 15 Filmkarten vorbereiten. Beim Blättern bevorzugt es bis zu drei weitere Reihen in Bewegungsrichtung. Unter Last können Animationen pausieren, ohne dass bereits geladene Karten allein wegen langsamer Frames verworfen werden. Bei Speicherwarnungen reduziert Android den Vorrat. Noch nie abgerufene Inhalte können weiterhin eine Netzwerkverbindung benötigen.
+
+Die [Gerätemessungen und der Testablauf](Messung.md) unterscheiden zwischen Fokusreaktion, Ansichtswechsel und dem ersten sichtbaren Startbild.
+
 ## Darstellung und Start mit 4.11.0
 
 Apps und Filme haben denselben durchgehenden weißen Auswahlrahmen. Die Einstellungen behalten die dezenten Glasecken. Bei Einzelbewegungen wächst die ausgewählte Karte kurz an. Schnelle Wiederholungen überspringen die Vergrößerung. Bei einem direkten Richtungswechsel setzt die Filmreihe die Bewegung an ihrer aktuellen Position fort.
@@ -92,6 +121,8 @@ Beim Durchblättern wechselt die Auswahl sofort. Der Hintergrund bleibt stehen, 
 
 Die Suche zeigt zuerst passende Titel aus der Merkliste und den bereits geladenen Kategorien. Die Online-Ergebnisse folgen, sobald JustWatch antwortet. Wie schnell der Stick beim Scrollen neue Bilder zeichnet, zeigen die [Messungen am Gerät](Messung.md).
 
+</details>
+
 ## Auf dem Stick installieren
 
 Getestet mit dem **Fire TV Stick der 3. Generation** unter Fire OS 7.7.1.8. SchleimOS ist eine Launcher-App. Fire OS bleibt für Systemfunktionen, Updates und geschützte Dialoge zuständig. Die optionale [automatische Rückkehr mit der Home-Taste](Anleitung.md#home-taste-und-einstellungen) benötigt eine eigene Freigabe.
@@ -109,7 +140,7 @@ Die Installation ändert keine Amazon-Dienste oder DNS-Einstellungen. Die in [Ne
 
 ## Lokal entwickeln
 
-Für die Vorschau unter Windows brauchst du Node.js, npm und Edge. Öffne [assets/index.html](assets/index.html) lokal und navigiere mit den Pfeiltasten, Enter, M und Escape. Die automatisierten Tests simulieren den Katalog und die Gerätefunktionen.
+Die frühere Browseransicht bleibt als Referenz für die Gestaltung und die ursprünglichen Tests verfügbar. Für die Vorschau unter Windows brauchst du Node.js, npm und Edge. Öffne [assets/index.html](assets/index.html) lokal und navigiere mit den Pfeiltasten, Enter, M und Escape. Die automatisierten Tests simulieren den Katalog und die Gerätefunktionen.
 
 ```powershell
 npm ci
@@ -150,7 +181,7 @@ Der erste Build erzeugt einen eigenen Schlüssel und eine signierte `SchleimOS.a
 
 ## Projektstruktur
 
-- [assets/](assets/) enthält die TV-Oberfläche, die Handysteuerung und die lokalen Medien.
+- [assets/](assets/) enthält die Referenzoberfläche, die Handysteuerung und die lokalen Medien.
 - [src/](src/) verbindet die Oberfläche mit Fire OS, dem Katalog, den Streaming-Apps und dem Cache.
 - [rust/](rust/) enthält die gemeinsame Titelsuche für Android und WebAssembly, die JNI-Anbindung und das Ranking für Empfehlungen.
 - [tests/](tests/) prüft unter anderem die Navigation, den gepackten Build und die Sicherungslogik.

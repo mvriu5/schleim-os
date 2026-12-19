@@ -60,18 +60,25 @@ final class PosterGrid {
     }
     boolean resident(int index,boolean small){
         Tile tile=tiles.get(index);
-        return tile!=null&&tile.image!=null&&(small||tile.image.getWidth()==320);
+        return tile!=null&&tile.image!=null&&(small||tile.image.getWidth()>PosterRow.PREVIEW_WIDTH);
     }
     Bitmap fullSize(int index){
         Tile tile=tiles.get(index);
-        return tile!=null&&tile.image!=null&&tile.image.getWidth()==320?tile.image:null;
+        return tile!=null&&tile.image!=null&&tile.image.getWidth()>PosterRow.PREVIEW_WIDTH?tile.image:null;
+    }
+    Bitmap retained(int index){
+        Tile tile=tiles.get(index);
+        return tile==null?null:tile.image;
     }
     void reduce(int index,Bitmap original,Bitmap smaller){
         if(index>=top&&index<top+visible||fullSize(index)!=original)return;
         tiles.put(index,new Tile(smaller,tiles.get(index).title));
     }
     void window(int start,int end){
-        retain(Math.min(top,start),Math.max(top+visible,end));
+        // A held D-pad can move two rows ahead of the last published window.
+        // Keep the inverse move available too, even across a direction flip.
+        int reserve=kind==GridNavigation.RELATED?0:10;
+        retain(Math.min(top-reserve,start),Math.max(top+visible+reserve,end));
     }
     private boolean complete(int start){
         for(int i=start;i<Math.min(count,start+visible);i++)if(tiles.get(i)==null)return false;
@@ -151,6 +158,7 @@ final class PosterGrid {
         }
         if(vertical)canvas.drawRect(0,.4525f*w,w,.517f*w,shade);
         canvas.restore();
+        if(measure)NavigationMetrics.grid(kind,top,images,Math.min(visible,count-top));
         if(!active){active=true;owner.presented(id);owner.refreshSelection();}
         else if(moving&&slide==0)owner.refreshSelection();
         if(slide!=0)owner.postInvalidateOnAnimation();
@@ -165,7 +173,7 @@ final class PosterGrid {
         int bytes=0,small=0;
         for(int i=0;i<tiles.size();i++){
             Bitmap b=tiles.valueAt(i).image;
-            if(b!=null){bytes+=b.getAllocationByteCount();if(b.getWidth()<320)small++;}
+            if(b!=null){bytes+=b.getAllocationByteCount();if(b.getWidth()==PosterRow.PREVIEW_WIDTH)small++;}
         }
         android.util.Log.i("SchleimGrid","tiles="+tiles.size()+" small="+small+" window_kib="+bytes/1024);
     }

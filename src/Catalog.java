@@ -79,7 +79,7 @@ final class Catalog {
     }
 
     // Cancellation is per query. Never run HttpURLConnection.disconnect on
-    // the UI or WebView bridge thread: Android may wait for an in-flight read.
+    // the UI thread: Android may wait for an in-flight read.
     static final class Search {
         private volatile boolean cancelled;
         private volatile HttpURLConnection connection;

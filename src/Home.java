@@ -18,74 +18,28 @@ import java.io.ByteArrayInputStream;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
-import android.webkit.*;
+import java.io.InputStream;
 import android.widget.Toast;
 import java.io.ByteArrayOutputStream;
 import java.util.*;
 import org.json.*;
 
 public class Home extends Activity {
-    private WebView screen;
+    private DetailLayer detailLayer;
+    private NativePage page;
     private GridFocus focus;
     private FrameMonitor frames;
-    private void startFrames(){
-        if(!ready||!resumed||hdmiLost)return;
-        if(frames==null)frames=new FrameMonitor(getWindow(),(pressure,thermal)->{
-            if(!resumed||!ready||hdmiLost||isDestroyed())return;
-            screen.evaluateJavascript("Quality.sample("+pressure+","+thermal+")",focus.measure?
-                result->android.util.Log.i("SchleimQuality","load="+pressure+" heat="+thermal+" effective="+result):null);
-        });
-        frames.start();
-    }
     private PosterRow posters;
     private ArtworkLayer artwork;
-    private volatile String initialHome,initialScope;
-    private volatile long initialVersion;
-    private void primeHome(){
-        long stamp=media.catalogVersion();
-        browsePool.execute(()->{
-            try{
-                JSONArray services=new JSONObject(getPreferences(0).getString("library","{}")).optJSONArray("services");
-                if(services==null)services=new JSONArray();
-                String[] ids=new String[services.length()];
-                for(int i=0;i<ids.length;i++)ids[i]=services.getString(i);
-                initialScope=services.toString();
-                initialVersion=stamp;
-                initialHome=media.getCatalog("home",ids,72*3600000L);
-            }catch(Exception ignored){}
-        });
-    }
-    private static final String DEFAULT_RENDERER="view";
-    private volatile boolean nativePosters;
-    private volatile boolean nativeGrid;
-    private void renderer(Intent intent){
-        String mode=intent.getStringExtra("posterRenderer");
-        posters.mode(mode==null?DEFAULT_RENDERER:mode);
-        nativePosters=posters.enabled();
-        nativeGrid=posters.gridEnabled();
-        if(ready)screen.evaluateJavascript("GridFocus.renderer("+nativePosters+")",null);
-    }
-    // Publish complete scans atomically. App launches and offer lookup never wait on PackageManager.
-    private volatile Map<String,Intent> targets = Collections.emptyMap();
-    private boolean ready, resumed;
+    private Launcher ui;
+    private final Bridge bridge=new Bridge();
+    private volatile Map<String,Intent> targets=Collections.emptyMap();
+    private boolean ready,resumed;
     private long startedAt;
-    private volatile String navigation;
-    private void inputReady(){
-        if(ready||isDestroyed())return;
-        ready=true;
-        logReady("cold",startedAt);
-        screen.postDelayed(()->{
-            if(isDestroyed())return;
-            if(sounds==null)prepareSounds();
-        },350);
-        screen.postDelayed(()->{if(!isDestroyed())media.warmImages();},2500);
-        // The cold WebView layout is a one-off cost, not sustained scroll load.
-        screen.postDelayed(this::startFrames,1200);
-        if((dirty||appsUpdated)&&resumed)screen.post(refreshPackages);
-        if(hdmiLost||!resumed)screen.evaluateJavascript("Ambient.pause();Cinema.stop()",null);
-    }
-    private void logReady(String kind,long since){
-        android.util.Log.i("SchleimStart",kind+" input "+(android.os.SystemClock.elapsedRealtime()-since)+" ms");
+    private void startFrames(){
+        if(!ready||!resumed||hdmiLost)return;
+        if(frames==null)frames=new FrameMonitor(getWindow(),(pressure,thermal)->ui.quality(pressure,thermal));
+        frames.start();
     }
     // Recommendations can request all four categories together. A slow trailer lookup
     // must not hold up the catalogue or a new search. Release idle workers on the stick.
@@ -102,12 +56,11 @@ public class Home extends Activity {
     private static final java.util.regex.Pattern VIDEO_ID=java.util.regex.Pattern.compile("[A-Za-z0-9_-]{11}");
     private final AtomicReference<Catalog.Search> search=new AtomicReference<>();
     private volatile int trailerRequest;
-    private volatile int previewRequest, searches, trailers;
-    private volatile boolean lite, autoVideo, clickSounds, highContrast;
+    private volatile int searches, trailers;
+    private volatile boolean lite, clickSounds;
     private MediaCache media;
     private BackupManager backups;
     private Controls controls;
-    private TrailerPreview player;
     private volatile Remote remote;
     private volatile SoundPool sounds;
     private int tick,confirm;
@@ -125,26 +78,25 @@ public class Home extends Activity {
             hdmiLost = true;
             if(frames!=null)frames.stop();
             focus.clear();
-            invalidatePreview();
-            js("Ambient.pause();Cinema.stop()");
+            ui.pause();
         }
         @Override public void onAudioDevicesAdded(AudioDeviceInfo[] devices) {
             if (isDestroyed() || !hdmiLost || !hdmi(devices)) return;
             hdmiLost = false;
             startFrames();
             // Return to the visible interface without pulling other apps out of playback.
-            js("Ambient.resume();Ambient.activity();time()");
+            if(resumed)ui.resume(false,false);
         }
     };
     private final Runnable refreshPackages=()->{
-        if((dirty||appsUpdated)&&ready&&resumed&&!isDestroyed())screen.evaluateJavascript("refresh()",null);
+        if((dirty||appsUpdated)&&ready&&resumed&&!isDestroyed())ui.apps(bridge.apps());
     };
     private final BroadcastReceiver changes = new BroadcastReceiver() {
         @Override public void onReceive(Context c,Intent intent) {
             dirty=true;
             if(ready && resumed){
-                screen.removeCallbacks(refreshPackages);
-                screen.postDelayed(refreshPackages,200);
+                page.removeCallbacks(refreshPackages);
+                page.postDelayed(refreshPackages,200);
             }
         }
     };
@@ -152,92 +104,65 @@ public class Home extends Activity {
     @Override public void onCreate(Bundle state) {
         startedAt=android.os.SystemClock.elapsedRealtime();
         super.onCreate(state);
-        if(state!=null)navigation=state.getString("navigation");
-        Bridge bridge=new Bridge();
         media=new MediaCache(getCacheDir());
-        bridge.scheduleScan();
-        primeHome();
-        // Package discovery and the catalogue index can run while Chromium starts.
-        WebView.setWebContentsDebuggingEnabled(false);
-        screen=new WebView(this);
+        readOptions(bridge.read());
         index=new CatalogIndex(getCacheDir());
-        readOptions(getPreferences(0).getString("config","{}"));
-        player=new TrailerPreview(this);
-        artwork=new ArtworkLayer(this,media,script->{
-            if(!isDestroyed())screen.evaluateJavascript(script,null);
-        });
-        posters=new PosterRow(this,media,artwork,bridge::artwork,id->{
-            focus.invalidate();
-            if(ready&&resumed&&!isDestroyed())screen.evaluateJavascript("GridFocus.ready("+id+")",null);
-        });
-        renderer(getIntent());
+        artwork=new ArtworkLayer(this,media);
+        detailLayer=new DetailLayer(media);
+        page=new NativePage(this,detailLayer);
+        detailLayer.attach(page);
+        posters=new PosterRow(this,media,artwork,bridge::artwork,id->focus.invalidate());
+        posters.mode("view");
         focus=new GridFocus(this,posters);
+        focus.clear();
         focus.measure=getIntent().getBooleanExtra("measureFocus",false);
-        controls=new Controls(focus::active,(code,text)->{
-            if(!ready||!resumed)return;
-            if(text!=null){
-                screen.evaluateJavascript("physicalText("+JSONObject.quote(text)+")",null);
-                return;
-            }
-            // No synchronous WebView -> Java round-trip for every remote repeat.
-            String move=focus.move(code);
-            screen.evaluateJavascript(move!=null?move:"key("+code+",true)",null);
-            if(clickSounds)bridge.click(code==KeyEvent.KEYCODE_DPAD_CENTER);
-        });
+        NavigationMetrics.start(getWindow(),focus.measure,startedAt);
+        android.widget.FrameLayout surface=new android.widget.FrameLayout(this);
+        surface.addView(artwork);
+        surface.addView(page);
+        surface.addView(posters);
+        surface.addView(focus);
+        setContentView(surface);
+        controls=new Controls(focus::active,this::input);
         backups=new BackupManager(getPreferences(0),()->runOnUiThread(()->{
             if(isDestroyed())return;
             if(remote!=null)remote.control("stop");
-            invalidatePreview();
-            readOptions(getPreferences(0).getString("config","{}"));
-            initialHome=null;
-            ready=false;
-            if(frames!=null)frames.stop();
-            focus.clear();
-            navigation=null;
-            startedAt=android.os.SystemClock.elapsedRealtime();
-            screen.reload();
-            Toast.makeText(this,"Sicherung wiederhergestellt",Toast.LENGTH_LONG).show();
+            recreate();
         }));
         IntentFilter filter=new IntentFilter(Intent.ACTION_PACKAGE_ADDED);
         filter.addAction(Intent.ACTION_PACKAGE_REMOVED);
         filter.addAction(Intent.ACTION_PACKAGE_CHANGED);
         filter.addDataScheme("package");
         registerReceiver(changes,filter);
-        screen.setBackgroundColor(Color.TRANSPARENT);
-        WebSettings settings = screen.getSettings();
-        settings.setAllowFileAccess(false);
-        settings.setAllowContentAccess(false);
-        settings.setAllowFileAccessFromFileURLs(false);
-        settings.setAllowUniversalAccessFromFileURLs(false);
-        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        settings.setGeolocationEnabled(false);
-        CookieManager.getInstance().setAcceptCookie(false);
-        settings.setJavaScriptEnabled(true);
-        settings.setMediaPlaybackRequiresUserGesture(false);
-        screen.addJavascriptInterface(bridge, "Stick");
-        screen.setWebViewClient(new WebViewClient() {
-            @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                Uri u=request.getUrl();
-                if("appicons.invalid".equals(u.getHost()))return bridge.artwork(u.getLastPathSegment());
-                if(u.toString().startsWith("file:///android_asset/"))return null;
-                if("https".equals(u.getScheme())&&"images.justwatch.com".equals(u.getHost()))return media.image(u);
-                return new WebResourceResponse("text/plain","UTF-8",null);
-            }
-            @Override public boolean shouldOverrideUrlLoading(WebView w, WebResourceRequest r) { return true; }
-        });
-        android.widget.FrameLayout surface=new android.widget.FrameLayout(this);
-        surface.addView(artwork);
-        surface.addView(screen);
-        surface.addView(posters);
-        surface.addView(focus);
-        setContentView(surface);
-        screen.loadUrl("file:///android_asset/index.html");
         getSystemService(AudioManager.class).registerAudioDeviceCallback(display,null);
+        ui=new Launcher(this,bridge,page,artwork,detailLayer,posters,focus);
+        ready=true;
+        ui.start(state);
+        bridge.scheduleScan();
+        page.postDelayed(()->{if(!isDestroyed()){prepareSounds();startFrames();}},450);
+        page.postDelayed(()->{if(!isDestroyed())media.warmImages();},2500);
+        android.util.Log.i("SchleimStart","native input "+(android.os.SystemClock.elapsedRealtime()-startedAt)+" ms");
     }
-
+    private void input(int code,String text){
+        if(!ready||!resumed||hdmiLost||isDestroyed())return;
+        NavigationMetrics.key(code);
+        ui.input(code,text);
+        if(clickSounds)bridge.click(code==KeyEvent.KEYCODE_DPAD_CENTER);
+    }
+    private void notice(String text){
+        runOnUiThread(()->{if(!isDestroyed())Toast.makeText(this,text,Toast.LENGTH_SHORT).show();});
+    }
     private void prepareSounds(){
         sounds=new SoundPool.Builder().setMaxStreams(2).setAudioAttributes(new AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()).build();
+        if(ui.cfg.optBoolean("sound",true)){
+            try(android.content.res.AssetFileDescriptor fd=getAssets().openFd("start.wav")){
+                int intro=sounds.load(fd,1);
+                sounds.setOnLoadCompleteListener((pool,id,status)->{
+                    if(id==intro&&status==0&&resumed&&!isDestroyed())pool.play(id,1,1,1,0,1);
+                });
+            }catch(java.io.IOException unavailable){android.util.Log.w("SchleimStart","Startton nicht verfügbar");}
+        }
         tick=sounds.load(this,getResources().getIdentifier("tick","raw",getPackageName()),1);
         confirm=sounds.load(this,getResources().getIdentifier("confirm","raw",getPackageName()),1);
     }
@@ -258,99 +183,35 @@ public class Home extends Activity {
             JSONObject c=new JSONObject(json);
             lite=c.optBoolean("lite",false)||"eco".equals(c.optString("profile"));
             clickSounds=c.optBoolean("clicks",true);
-            highContrast=c.optBoolean("contrast",false);
             media.setLite(lite);
-            autoVideo=!lite&&c.optBoolean("motion",true)&&"trailer".equals(c.optString("cinema"));
-        }catch(JSONException bad){autoVideo=false;}
+        }catch(JSONException bad){lite=false;}
     }
-    private void invalidatePreview(){previewRequest++;player.stop();}
-    private void js(String script){
-        runOnUiThread(()->{if(resumed&&ready&&!isDestroyed())screen.evaluateJavascript(script,null);});
-    }
-    public class Bridge {
-        @JavascriptInterface public boolean nativePosters(){return nativePosters;}
-        @JavascriptInterface public String homeSnapshot(String filters){
-            String data=initialHome;
-            initialHome=null;
-            boolean hit=data!=null&&initialVersion==media.catalogVersion()&&initialScope.equals(filters);
-            if(focus.measure)android.util.Log.i("SchleimStart","snapshot="+hit);
-            return hit?data:"[]";
-        }
-        @JavascriptInterface public void rememberHome(String filters,String json){
-            if(json==null||json.length()>65536||filters==null||filters.length()>512)return;
-            long stamp=media.catalogVersion();
-            indexPool.execute(()->{
-                try{media.putCatalog("home",parseFilters(filters),json,stamp);}catch(JSONException ignored){}
+    final class Bridge {
+        boolean installed(String pkg){return targets.containsKey(pkg);}
+        void storeHome(String filters,String json){
+            long version=media.catalogVersion();
+            browsePool.execute(()->{
+                try{media.putCatalog("home",parseFilters(filters),json,version);}catch(Exception ignored){}
             });
         }
-        @JavascriptInterface public void homeImages(int id,String urls){
-            if(urls==null||urls.length()>6144)return;
-            try{
-                JSONArray list=new JSONArray(urls);
-                runOnUiThread(()->{if(!isDestroyed()&&nativeGrid)artwork.home(id,list);});
-            }catch(JSONException ignored){}
-        }
-        @JavascriptInterface public void scene(int id,String url,boolean motion){
-            if(url==null||url.length()>1024)return;
-            runOnUiThread(()->{if(!isDestroyed())artwork.backdrop(id,url,motion);});
-        }
-        @JavascriptInterface public void pressure(boolean high){
-            runOnUiThread(()->{if(!isDestroyed())posters.pressure(high);});
-        }
-        @JavascriptInterface public void anticipate(String url){
-            if(lite||url==null||url.length()>1024||!url.startsWith("https://images.justwatch.com/backdrop/"))return;
-            posters.anticipate(url);
-        }
-        @JavascriptInterface public boolean nativePosterGrid(){return nativeGrid;}
-        @JavascriptInterface public void warmGrid(String data){
-            if(data==null||data.length()>65536)return;
-            runOnUiThread(()->{
-                if(resumed&&!hdmiLost&&!isDestroyed()&&nativeGrid&&!lite&&!focus.active())posters.warm(data);
+        void initial(String filters,int id){
+            browsePool.execute(()->{
+                try{
+                    String data=media.getCatalog("home",parseFilters(filters),72*3600000L);
+                    if(data!=null)deliver("snapshot",id,data,true,null);
+                }catch(Exception ignored){}
             });
         }
-        @JavascriptInterface public void gridWindow(int id,int start,int first,String data,boolean warm){
-            if(data==null||data.length()>196608||start<0||first<start||first-start>15)return;
-            runOnUiThread(()->{
-                if(resumed&&!hdmiLost&&!isDestroyed()&&nativeGrid&&focus.hasCards())
-                    posters.window(id,start,first,data,lite,warm,focus.measure);
-            });
-        }
-        @JavascriptInterface public void posterRow(int id,int first,String data){
-            runOnUiThread(()->{
-                if(resumed&&!hdmiLost&&!isDestroyed()&&nativePosters)posters.load(id,first,data,lite);
-            });
-        }
-        @JavascriptInterface public void gridFocus(int grid,int selected,int count,boolean motion,
-                float x,float y,float width,float height,float dx,float dy,float radius){
-            runOnUiThread(()->{
-                if(!isDestroyed()&&resumed&&!hdmiLost){
-                    // Reuse the frosted WebView background while Android draws
-                    // the cursor and cards above it. Release it on grid exit.
-                    screen.setLayerType(nativeGrid&&grid>0&&grid!=GridNavigation.SETTINGS?
-                        View.LAYER_TYPE_HARDWARE:View.LAYER_TYPE_NONE,null);
-                    focus.bind(screen,grid,selected,count,motion,highContrast,x,y,width,height,dx,dy,radius);
-                }else focus.clear();
-            });
-        }
-        @JavascriptInterface public void inputReady(){runOnUiThread(Home.this::inputReady);}
-        @JavascriptInterface public String takeNavigation(){
-            String saved=navigation;
-            navigation=null;
-            return saved;
-        }
-        @JavascriptInterface public void rememberNavigation(String value){
-            if(value!=null&&value.length()<2048)navigation=value;
-        }
-        @JavascriptInterface public String deviceInfo(){
+        public String deviceInfo(){
             return DeviceInfo.read(Home.this);
         }
-        @JavascriptInterface public void toggleHomeReturn(){
+        public void toggleHomeReturn(){
             HomeReturn.toggle(Home.this);
         }
-        @JavascriptInterface public void openSetting(String name){
+        public void openSetting(String name){
             runOnUiThread(()->{if(resumed)SettingsLinks.openLeaf(Home.this,name);});
         }
-        private WebResourceResponse artwork(String id){
+        private InputStream artwork(String id){
             Intent target=targets.get(id);
             if(target!=null)try{
                 PackageManager pm=getPackageManager();
@@ -364,29 +225,31 @@ public class Home extends Activity {
                     bytes=d!=null?picture(d,true):picture(a.loadIcon(pm),false);
                     media.saveAppIcon(key,bytes,version);
                 }
-                return new WebResourceResponse("image/png",null,new ByteArrayInputStream(bytes));
+                return new ByteArrayInputStream(bytes);
             }catch(Exception ignored){}
-            return new WebResourceResponse("text/plain","UTF-8",null);
+            return null;
         }
-        @JavascriptInterface public void click(boolean ok) {
+        public void click(boolean ok) {
             SoundPool pool=sounds;
             if(pool!=null)pool.play(ok?confirm:tick,0.42f,0.42f,1,0,1.0f);
         }
-        @JavascriptInterface public synchronized String remote(String action) {
+        public synchronized String remote(String action) {
             if(remote==null && !"pair".equals(action))return "{}";
             try{
                 if(remote==null)remote=new Remote(getAssets().open("remote.html"),(key,text)->{
-                    js("phoneInput("+key+","+(text==null?"null":JSONObject.quote(text))+")");
+                    runOnUiThread(()->{
+                        if(!ui.localOnly())input(key,text);
+                    });
                 },new Remote.Files(){
                     public byte[] backup(){return backups.download();}
                     public boolean restore(byte[] data){
                         if(!backups.upload(data))return false;
-                        js("restoreFromPhone()");
+                        runOnUiThread(()->{if(!isDestroyed())ui.restore();});
                         return true;
                     }
                     public String check(byte[] data){
                         String status=UpdateCheck.verify(Home.this,data);
-                        js("Safety.notice("+JSONObject.quote(status)+")");
+                        notice(status);
                         return status;
                     }
                 });
@@ -394,7 +257,7 @@ public class Home extends Activity {
                 return remote.control(action);
             }catch(Exception e){return "{\"error\":true}";}
         }
-        @JavascriptInterface public String safety(String action){
+        public String safety(String action){
             try{
                 boolean paired=remote!=null&&new JSONObject(remote.control("status")).optBoolean("paired");
                 if("clear".equals(action)){
@@ -402,7 +265,7 @@ public class Home extends Activity {
                     queryVersion.incrementAndGet();
                     indexPool.execute(index::clear);
                     runOnUiThread(posters::trim);
-                    js("Library.trim()");
+                    runOnUiThread(ui::trim);
                 }
                 if(!"export".equals(action)||paired)backups.control(action);
                 JSONObject stats=new JSONObject(media.stats()).put("indexEngine",indexEngine), backup=backups.status();
@@ -410,37 +273,9 @@ public class Home extends Activity {
                 return stats.put("lite",lite).put("paired",paired).put("searches",searches).put("trailers",trailers).toString();
             }catch(Exception e){return "{\"state\":\"error\",\"error\":\"Status nicht verfügbar\"}";}
         }
-        @JavascriptInterface public void stopPreview(){
-            previewRequest++;
-            runOnUiThread(()->player.stop());
-        }
-        @JavascriptInterface public boolean preview(String video,String imdb,boolean series){
-            if(!autoVideo||hdmiLost||video==null||imdb==null)return false;
-            final int seq=++previewRequest;
-            trailers++;
-            boolean direct=VIDEO_ID.matcher(video).matches();
-            Runnable previewTask=()->{
-                if(seq!=previewRequest||!autoVideo||hdmiLost)return;
-                String found=video;
-                if(!direct){
-                    try{found=Catalog.trailer(imdb,series);}catch(Exception unavailable){found="";}
-                }
-                final String id=found;
-                runOnUiThread(()->{
-                    if(isDestroyed()||!resumed||!autoVideo||seq!=previewRequest)return;
-                    if(VIDEO_ID.matcher(id).matches())player.show(id,()->{
-                        if(seq==previewRequest)js("Cinema.unavailable()");
-                    });
-                    else js("Cinema.unavailable()");
-                });
-            };
-            if(direct)previewTask.run();
-            else trailerPool.execute(previewTask);
-            return true;
-        }
-        @JavascriptInterface public String readLibrary(){return getPreferences(0).getString("library","{}");}
-        @JavascriptInterface public void saveLibrary(String json){getPreferences(0).edit().putString("library",json).apply();}
-        @JavascriptInterface public void cancelSearch(){
+        public String readLibrary(){return getPreferences(0).getString("library","{}");}
+        public void saveLibrary(String json){getPreferences(0).edit().putString("library",json).apply();}
+        public void cancelSearch(){
             queryVersion.incrementAndGet();
             cancelOnline();
         }
@@ -454,7 +289,7 @@ public class Home extends Activity {
             for(int i=0;i<codes.length;i++)codes[i]=selected.getString(i);
             return codes;
         }
-        @JavascriptInterface public void localTitles(String term,String filters,int id){
+        public void localTitles(String term,String filters,int id){
             if(term==null||term.length()<2||term.length()>64||filters==null||filters.length()>512)return;
             int version=queryVersion.incrementAndGet();
             indexPool.execute(()->{
@@ -462,14 +297,11 @@ public class Home extends Activity {
                 try{
                     String data=index.find(CatalogIndex.scope(parseFilters(filters)),term,true);
                     if("[]".equals(data))return;
-                    String script="SearchUI.indexed("+id+","+JSONObject.quote(filters)+","+JSONObject.quote(data)+")";
-                    runOnUiThread(()->{
-                        if(!isDestroyed()&&ready&&version==queryVersion.get())screen.evaluateJavascript(script,null);
-                    });
+                    if(version==queryVersion.get())deliver("index",id,data,true,null);
                 }catch(Exception unavailable){android.util.Log.w("SchleimCatalog","Local search unavailable");}
             });
         }
-        @JavascriptInterface public void search(String term,int id) {
+        public void search(String term,int id) {
             cancelOnline();
             if(term==null||term.trim().length()<2||term.length()>128)return;
             Catalog.Search job=new Catalog.Search();
@@ -482,7 +314,7 @@ public class Home extends Activity {
                 if(search.get()==job)deliver("SearchUI",id,data,false,job);
             });
         }
-        @JavascriptInterface public void browse(String category,String filters,int id) {
+        public void browse(String category,String filters,int id) {
             if(category==null||!category.matches("popular|new|movies|shows")||filters==null||filters.length()>512)return;
             final long version=media.catalogVersion();
             browsePool.execute(()->{
@@ -515,7 +347,7 @@ public class Home extends Activity {
                     });
                 } catch(Exception e){
                     deliver("Library",id,ERROR,false,null);
-                    if(provisional&&"popular".equals(category))js("Safety.notice('Offline · Gespeicherter Katalog')");
+                    if(provisional&&"popular".equals(category))notice("Offline · Gespeicherter Katalog");
                 }
             });
         }
@@ -535,15 +367,17 @@ public class Home extends Activity {
             return rows.toString();
         }
         private void deliver(String view,int id,String json,boolean provisional,Catalog.Search job){
-            final String script=view+".result("+id+","+JSONObject.quote(json)+","+provisional+")";
+            JSONArray parsed;
+            try{parsed=new JSONArray(json);}catch(JSONException invalid){parsed=new JSONArray();}
+            final JSONArray items=parsed;
             runOnUiThread(()->{
                 if(isDestroyed() || (job!=null && !search.compareAndSet(job,null)))return;
-                screen.evaluateJavascript(script,null);
+                ui.result(view,id,items,provisional);
             });
         }
-        @JavascriptInterface public void cancelTrailer(){trailerRequest++;}
-        @JavascriptInterface public void trailer(String imdbId,boolean series,String videoId,String title) {
-            trailers++;stopPreview();
+        public void cancelTrailer(){trailerRequest++;}
+        public void trailer(String imdbId,boolean series,String videoId,String title) {
+            trailers++;
             int seq=++trailerRequest;
             boolean direct=videoId!=null&&VIDEO_ID.matcher(videoId).matches();
             if(!direct)runOnUiThread(()->Toast.makeText(Home.this,"Trailer wird gesucht …",Toast.LENGTH_SHORT).show());
@@ -560,7 +394,7 @@ public class Home extends Activity {
                     Intent view=new Intent(Intent.ACTION_VIEW,Uri.parse(url)).setPackage("com.amazon.firetv.youtube");
                     try{startActivity(view);}
                     catch(RuntimeException e){
-                        try{startActivity(view.setPackage("com.phlox.tvwebbrowser.gecko"));}
+                        try{startActivity(view.setPackage(null));}
                         catch(RuntimeException missing){Toast.makeText(Home.this,"YouTube nicht verfügbar",Toast.LENGTH_SHORT).show();}
                     }
                 });
@@ -568,7 +402,7 @@ public class Home extends Activity {
             if(direct)trailerTask.run();
             else trailerPool.execute(trailerTask);
         }
-        @JavascriptInterface public void openOffer(String url,String name,String title) {
+        public void openOffer(String url,String name,String title) {
             String pkg=Catalog.provider(name);
             if(!targets.containsKey(pkg))return;
             if(!url.startsWith("https://")){launch(pkg);return;}
@@ -584,7 +418,7 @@ public class Home extends Activity {
                 }
             });
         }
-        @JavascriptInterface public void shortcut(String action) {
+        public void shortcut(String action) {
             if("store".equals(action)){
                 runOnUiThread(()->{
                     try {startActivity(new Intent("com.amazon.venezia.ade.SHORTCUT_LAUNCH")
@@ -595,8 +429,8 @@ public class Home extends Activity {
             }
             launch(targets.containsKey("com.phlox.tvwebbrowser.gecko")?"com.phlox.tvwebbrowser.gecko":"com.amazon.cloud9");
         }
-        @JavascriptInterface public String read() { return getPreferences(0).getString("config","{}"); }
-        @JavascriptInterface public void save(String value) { readOptions(value);getPreferences(0).edit().putString("config",value).apply(); }
+        public String read() { return getPreferences(0).getString("config","{}"); }
+        public void save(String value) { readOptions(value);getPreferences(0).edit().putString("config",value).apply(); }
         private final java.util.concurrent.atomic.AtomicBoolean scanning=new java.util.concurrent.atomic.AtomicBoolean();
         private volatile String snapshot="[]";
         private void scheduleScan(){
@@ -625,8 +459,8 @@ public class Home extends Activity {
                 }
             });
         }
-        @JavascriptInterface public String apps() {
-            // Never make the WebView wait for the package manager on a cold boot.
+        public String apps() {
+            // Return the most recent complete snapshot.
             scheduleScan();
             appsUpdated=false;
             return snapshot;
@@ -659,14 +493,14 @@ public class Home extends Activity {
             targets=Collections.unmodifiableMap(found);
             return list.toString();
         }
-        @JavascriptInterface public void launch(String id) {
+        public void launch(String id) {
             final Intent target = targets.get(id);
             runOnUiThread(() -> {
                 try { startActivity(target); }
                 catch(RuntimeException ex) { Toast.makeText(Home.this,"App konnte nicht geöffnet werden",Toast.LENGTH_SHORT).show(); }
             });
         }
-        @JavascriptInterface public void amazonHome(){
+        public void amazonHome(){
             runOnUiThread(()->{
                 if(!resumed)return;
                 Intent home=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
@@ -681,37 +515,34 @@ public class Home extends Activity {
     }
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        if(intent.hasExtra("posterRenderer"))renderer(intent);
         focus.measure=intent.getBooleanExtra("measureFocus",false);
-        if(ready && Intent.ACTION_MAIN.equals(intent.getAction()) && intent.hasCategory(Intent.CATEGORY_HOME)){
+        NavigationMetrics.enabled(focus.measure);
+        if(ready&&Intent.ACTION_MAIN.equals(intent.getAction())&&intent.hasCategory(Intent.CATEGORY_HOME)){
             HomeReturn.arrived();
-            screen.evaluateJavascript("returnHome()",null);
+            ui.home();
         }
     }
     @Override protected void onSaveInstanceState(Bundle state){
         super.onSaveInstanceState(state);
-        state.putString("navigation",navigation);
+        ui.save(state);
     }
-    @Override protected void onResume() {
+    @Override protected void onResume(){
         super.onResume();
-        long now=android.os.SystemClock.elapsedRealtime();
-        boolean returning=HomeReturn.arrived();
-        if(returning&&!ready)navigation=null;
         resumed=true;
         artwork.pause(false);
-        startFrames();
+        if(!hdmiLost)ui.resume(HomeReturn.arrived(),android.os.SystemClock.elapsedRealtime()-paused>60000);
+        refreshPackages.run();
+        if(frames!=null)startFrames();
         if(remote!=null)remote.resume();
-        if(ready){
-            boolean rotate=now-paused>60000;
-            screen.evaluateJavascript("resumeHome("+returning+","+hdmiLost+","+
-                (dirty||appsUpdated)+","+rotate+")",result->logReady("warm",now));
-        }
     }
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
-        if(!ready&&(e.getKeyCode()==KeyEvent.KEYCODE_BACK||e.getKeyCode()==KeyEvent.KEYCODE_ESCAPE))return true;
+        int key=e.getKeyCode();
+        if(ready&&e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0&&
+           (key==KeyEvent.KEYCODE_DPAD_CENTER||key==KeyEvent.KEYCODE_ENTER||
+            key==KeyEvent.KEYCODE_NUMPAD_ENTER||key==KeyEvent.KEYCODE_BUTTON_A))focus.press();
         return (ready&&controls.key(e))||super.dispatchKeyEvent(e);
     }
-    @Override public void onBackPressed(){if(ready&&resumed)screen.evaluateJavascript("key(4)",null);}
+    @Override public void onBackPressed(){input(4,null);}
     @Override public boolean dispatchGenericMotionEvent(MotionEvent e){
         return (ready&&controls.motion(e))||super.dispatchGenericMotionEvent(e);
     }
@@ -723,14 +554,13 @@ public class Home extends Activity {
         if(!focus&&controls!=null)controls.pause();
     }
     @Override protected void onPause() {
-        screen.setLayerType(View.LAYER_TYPE_NONE,null);
+        ui.pause();
         paused=android.os.SystemClock.elapsedRealtime(); resumed=false; trailerRequest++;
         if(frames!=null)frames.stop();
         artwork.pause(true);
         if(!focus.hasCards())posters.reset();
         focus.clear();
-        controls.pause();invalidatePreview();
-        if(ready)screen.evaluateJavascript("rememberNavigation();Ambient.pause();Cinema.stop()",null);
+        controls.pause();
         if(remote!=null)remote.pause();
         super.onPause();
     }
@@ -739,25 +569,30 @@ public class Home extends Activity {
         if(frames!=null&&(level==TRIM_MEMORY_RUNNING_LOW||level==TRIM_MEMORY_RUNNING_CRITICAL))frames.memory();
         if(posters!=null&&level>=TRIM_MEMORY_RUNNING_LOW)posters.trim(level!=TRIM_MEMORY_RUNNING_LOW);
         if(artwork!=null&&level>=TRIM_MEMORY_RUNNING_LOW)artwork.trim();
+        if(detailLayer!=null&&level>=TRIM_MEMORY_RUNNING_LOW)detailLayer.trim();
+        if(page!=null&&level>=TRIM_MEMORY_RUNNING_LOW)page.trim();
         if(media!=null)media.trimMemory(level);
-        if(ready && level>=TRIM_MEMORY_RUNNING_LOW)
-            screen.evaluateJavascript(level>=TRIM_MEMORY_BACKGROUND||level==TRIM_MEMORY_RUNNING_CRITICAL?
-                "Library.trim()":"SearchUI.trim();Details.trim()",null);
+        if(ready&&level>=TRIM_MEMORY_RUNNING_LOW)ui.trim();
     }
     @Override protected void onDestroy() {
+        NavigationMetrics.stop(getWindow());
+        if(page!=null)page.destroy();
+        if(detailLayer!=null)detailLayer.destroy();
         if(frames!=null)frames.destroy();
         artwork.destroy();
         posters.destroy();
         getSystemService(AudioManager.class).unregisterAudioDeviceCallback(display);
         if(remote!=null)remote.control("stop");
-        screen.removeCallbacks(refreshPackages);
-        controls.pause();invalidatePreview();backups.control("cancel");
+        page.removeCallbacks(refreshPackages);
+        ui.pause();
+        controls.pause();backups.control("cancel");
         search.set(null);
         queryVersion.incrementAndGet();
         indexPool.execute(index::close);
         indexPool.shutdown();
         browsePool.shutdownNow();searchPool.shutdownNow();trailerPool.shutdownNow();
-        unregisterReceiver(changes);screen.destroy();
+        unregisterReceiver(changes);
+        ready=false;
         if(sounds!=null)sounds.release();
         super.onDestroy();
     }

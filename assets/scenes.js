@@ -42,11 +42,26 @@
     covered:()=>body.matches('.searching,.shelving')||shown('titleDetail'),
     watch(fn){clients.push(fn)}
   }
-  function sync(){for(const fn of clients)fn()}
+  let measuring=false,lastView=''
+  function reportView(){
+    if(document.hidden||root.matches('.orbiting,.tvPaused'))return
+    const view=shown('titleDetail')?'details':body.classList.contains('tvSettingsOpen')?'settings':
+      body.classList.contains('searching')?'search':body.classList.contains('shelving')?'shelf':
+      body.classList.contains('apps')?'apps':'home'
+    if(view===lastView)return
+    lastView=view
+    window.Stick?.presented?.(view)
+  }
+  motion.measure=enabled=>{measuring=enabled;lastView='';if(enabled)reportView()}
+  function sync(){
+    for(const fn of clients)fn()
+    if(measuring)reportView()
+  }
   const observer=new MutationObserver(sync)
   observer.observe(root,{attributes:true,attributeFilter:['class']})
   observer.observe(body,{attributes:true,attributeFilter:['class'],childList:true})
   function attach(){
+    if(window.Stick?.measuring?.())motion.measure(true)
     for(const id of ['titleDetail','quickMenu','finder','shelf']){
       const el=document.getElementById(id)
       if(el)observer.observe(el,{attributes:true,attributeFilter:id==='finder'?['hidden','class']:['hidden']})

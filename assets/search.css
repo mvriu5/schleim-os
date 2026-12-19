@@ -6,6 +6,9 @@
  background:linear-gradient(180deg,#040b1555,#0409151f 23%,#04091469 56%,#03060df0);
 }
 #finder[hidden],#finder [hidden]{display:none}
+html:not(.orbiting) body.searching.nativeSearch,
+html:not(.orbiting) .nativeSearch.searching #finder.browsing{background:transparent}
+html:not(.orbiting) .nativeSearch.searching :is(#sky,#daySky,#starlight){visibility:hidden}
 #finder.browsing{background:linear-gradient(#050913e8,#060b1899 28%,#03060de8 80%)}
 #finder .findPanel .ice{flex:none;width:1.88vw;height:1.88vw;margin:0}
 .findPanel{

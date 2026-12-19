@@ -154,16 +154,24 @@
   }
   return items.filter(i=>!excludeRated||!rating(i)).sort((a,b)=>scores.get(b)-scores.get(a))
  }
- async function similar(item){
-  // Rank locally. The selected title, viewing history and votes never enter the query.
-  const categories=window.configLite?['popular']:['popular',item.type==='Serie'?'shows':'movies','new']
-  const sets=await Promise.all(categories.map(t=>fetchCategory(t).catch(()=>[])))
+ function rankRelated(item,sets){
   const pool=new Map()
   for(const list of sets)for(const other of list){
    if(key(other)!==key(item)&&other.title!==item.title)pool.set(key(other),other)
   }
   const ranked=Array.from(pool.values(),other=>({other,score:similarity(item,other)+(other.rating||0)*.04}))
   return ranked.sort((a,b)=>b.score-a.score).slice(0,15).map(r=>r.other)
+ }
+ function cachedSimilar(item){
+  const sets=[]
+  for(const entry of cache.values())if(entry.data)sets.push(entry.data)
+  return rankRelated(item,sets)
+ }
+ async function similar(item){
+  // Rank locally. The selected title, viewing history and votes never enter the query.
+  const categories=window.configLite?['popular']:['popular',item.type==='Serie'?'shows':'movies','new']
+  const sets=await Promise.all(categories.map(t=>fetchCategory(t).catch(()=>[])))
+  return rankRelated(item,sets)
  }
  async function list(tab){
   if(tab==='saved')return store.watch.slice()
@@ -199,12 +207,15 @@
   root.prepend(frame)
   let timer,pending,desired,displayed,blend,queued
   let serial=0,nativeShot
-  const scene=root.id==='shelf'&&native?.scene
+  const search=root.id==='finder'
+  const scene=search&&native?.detailImage?((id,url)=>native.detailImage(id,url,true)):
+   root.id==='shelf'&&native?.scene?((id,url,motion)=>native.scene(id,url,motion)):null
+  const sceneClass=search?'nativeSearch':'nativeScene'
   function resetScene(){
    if(!scene)return
    nativeShot=null
-   document.body.classList.remove('nativeScene')
-   native.scene(0,'',false)
+   document.body.classList.remove(sceneClass)
+   scene(0,'',false)
   }
   select.sceneReady=(id,ok)=>{
    if(!nativeShot||nativeShot.id!==id||nativeShot!==desired)return
@@ -213,7 +224,7 @@
    if(!ok){load(shot,shot.backup);return}
    Cinema.select(null,frame)
    frame.textContent=''
-   document.body.classList.add('nativeScene')
+   document.body.classList.add(sceneClass)
    displayed=shot
    shot.native=true
    Cinema.select(shot.item,frame)
@@ -222,7 +233,7 @@
    Cinema.hold(frame)
    if(nativeShot){
     nativeShot=null
-    native.scene(displayed?.native?++serial:0,'',false)
+    scene(displayed?.native?++serial:0,'',false)
    }
    desired=queued=null
    clearTimeout(timer)
@@ -300,11 +311,11 @@
     if(displayed?.url!==url){
      const shot=desired={url,item}
      timer=setTimeout(()=>{
-      if(scene&&art&&GridFocus.owns?.(2)&&!blend){
+      if(scene&&art&&GridFocus.owns?.(2)&&!blend&&(!search||!reduced.matches&&!document.body.classList.contains('still'))){
        shot.id=++serial
        shot.backup=poster
        nativeShot=shot
-       native.scene(shot.id,art,!reduced.matches&&!document.body.classList.contains('still'))
+       scene(shot.id,art,!reduced.matches&&!document.body.classList.contains('still'))
       }else load(shot,url,art&&poster)
      },delay)
      return
@@ -324,5 +335,5 @@
   window.Details?.trim?.()
  }
  window.Library={providers,selected:()=>store.services.slice(),setProviders,saved,toggle,rating,rate,launch,quick,trailer,offers,
-   seen,toggleSeen,posterBadge,similar,list,result,onDetailsClosed,appList,preview,serviceName,serviceNames,trim,localSearch}
+   seen,toggleSeen,posterBadge,similar,cachedSimilar,list,result,onDetailsClosed,appList,preview,serviceName,serviceNames,trim,localSearch}
 })()

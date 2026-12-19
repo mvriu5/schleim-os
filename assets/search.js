@@ -21,8 +21,8 @@
   if(GridFocus.owns?.(2)&&window.Stick?.warmGrid){
    warmDelay=setTimeout(()=>{
     if(window.allowPreload&&!document.hidden&&!document.body.matches('.shelving,.searching,.apps,.open,.inSystem,.tvSettingsOpen,.fastNav')&&!Details.active)
-     Stick.warmGrid(items.slice(0,10).map(GridFocus.describe).join('\n'))
-   },850)
+     Stick.warmGrid(items.slice(0,15).map(GridFocus.describe).join('\n'))
+   },500)
    return
   }
   const generation=warmGeneration
@@ -293,7 +293,10 @@
  }
  function highlight(){
   const browsing=y===4&&!!items[selected]
-  if(browsing||root.classList.contains('browsing'))preview(browsing?items[selected]:null,240)
+  if(browsing||root.classList.contains('browsing')){
+   preview(browsing?items[selected]:null,160)
+   Details.anticipate?.(browsing?items[selected]:null)
+  }
   const line=browsing?Math.floor(selected/5):0
   root.classList.toggle('browsing',browsing)
   if(line!==lastRow){
@@ -523,7 +526,7 @@
   }
  },true)
  function refresh(){items.forEach((item,i)=>Library.posterBadge(cards.children[i],item))}
- const api=window.SearchUI={releaseWeb:()=>posters.clear(),open,key,setText,active:false,result,indexed,posterWindow,refresh,trim,warmHome,releaseRow,
+ const api=window.SearchUI={sceneReady:preview.sceneReady,releaseWeb:()=>posters.clear(),open,key,setText,active:false,result,indexed,posterWindow,refresh,trim,warmHome,releaseRow,
   grid:()=>y===4&&items[selected]?{kind:3,index:selected,size:items.length,items,data:i=>GridFocus.describe(items[i])}:null,
   current:()=>y===4?items[selected]:null,type,paint:highlight}
 })()

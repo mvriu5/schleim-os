@@ -35,10 +35,16 @@ public final class GridNavigationTest {
             for(int i=0;i<30;i++)equal(i+5,order[i]);
         }
         equal(31,GridNavigation.order(25,7,30,31,10,false)[0]);
-        equal(90,GridNavigation.interval(699));
-        equal(65,GridNavigation.interval(700));
-        equal(65,GridNavigation.interval(1399));
-        equal(48,GridNavigation.interval(1400));
+        for(int count=4;count<=5;count++){
+            equal(0,GridNavigation.next(GridNavigation.NAV,count-1,count,22));
+            equal(count-1,GridNavigation.next(GridNavigation.NAV,0,count,21));
+            equal(1,GridNavigation.next(GridNavigation.NAV,1,count,19));
+            equal(1,GridNavigation.next(GridNavigation.NAV,1,count,20));
+        }
+        equal(80,GridNavigation.interval(699));
+        equal(60,GridNavigation.interval(700));
+        equal(60,GridNavigation.interval(1399));
+        equal(44,GridNavigation.interval(1400));
         System.out.println("OK  Android grid boundaries and held-key intervals");
     }
 }

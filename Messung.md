@@ -1,5 +1,87 @@
 # SchleimOS auf dem Fire TV Stick der 3. Generation
 
+## Durchgängig native TV-Oberfläche mit 6.0.0
+
+Messung auf dem Entwicklungsstick mit geladenem Katalog. Ab 6.0.0 erfasst der Launcher den Beginn der ersten Android-Zeichnung einer Ansicht und ordnet ihr den FrameCompleted-Zeitstempel zu. Die WebView-Zeichenfreigabe entfällt. Die Werte umfassen weder Fernbedienungsübertragung noch Fernsehausgabe. Ein Hintergrundbild kann später eintreffen.
+
+| Wechsel | Erster Aufruf im Lauf | Wiederholung |
+|---|---:|---:|
+| Apps mit zehn Bildern | 89,7 ms | 16,6 ms |
+| Apps zur Startseite | 12,1 ms | – |
+| Mediathek | 58,7 ms | – |
+| Filmdetails | 63,1 ms | 11,5 ms |
+| Zurück zur Mediathek | 14,5 ms | 12,5 ms |
+
+Drei Folgen mit je 24 Richtungstasten ergaben 58 zugeordnete Fokuszeichnungen. Median 18,2 ms, p95 35,7 ms. 54 lagen unter 33 ms und alle unter 50 ms. Alle 24 erfassten Rasterzustände beim Blättern meldeten vollständige Bilder. Nach der Installation meldete Android beim Start 686 ms TotalTime. Die Initialisierung der Eingabesteuerung dauerte 74 ms ab onCreate. Sie liegt vor dem ersten sichtbaren Bild.
+
+Ein einzelner Testlauf ist keine Garantie für andere Kataloge, Cachezustände und Systemlasten. Die früheren Messungen nach dem WebView-Callback sind nur eingeschränkt vergleichbar. Die getrennt protokollierten nativen Zeiten von 5.9.0 bieten einen näheren Vergleich.
+
+## Native App-Übersicht und Filmdetails mit 5.9.0
+
+Zwei Läufe auf demselben Fire TV Stick mit geladenem Katalog. Für den direkten Vergleich bleibt die Messung bis FrameCompleted nach dem WebView-Callback erhalten. Android zeichnet die beiden Seiten inzwischen eigenständig und kann schon vor diesem Callback ein Bild liefern.
+
+| Wechsel | 5.8.0 | 5.9.0 Lauf 1 | 5.9.0 Lauf 2 |
+|---|---:|---:|---:|
+| Apps öffnen | 290–553 ms | 421 ms | 139 ms |
+| Apps erneut öffnen | 217–220 ms | 115 ms | 116 ms |
+| Apps zur Startseite | 278–281 ms | 239 ms | 337 ms |
+| Mediathek öffnen | 191–192 ms | 171 ms | 220 ms |
+| Filmdetails öffnen | 380–398 ms | 125 ms | 144 ms |
+| Dieselben Details erneut öffnen | 129–293 ms | 98 ms | 120 ms |
+| Zurück zur Mediathek | 105–127 ms | 108 ms | 99 ms |
+| Erneut zurück zur Mediathek | 132–169 ms | 110 ms | 144 ms |
+
+Die zusätzliche Messung ab der Eingabe bis FrameCompleted der ersten nativen Zeichnung ergab bei den Filmdetails 81 und 113 ms, bei Wiederholung 51 und 53 ms. Dieser Zeitpunkt garantiert kein vollständig geladenes Hintergrundbild. Das erste vollständige native App-Raster erschien nach 375 und 109 ms, bei Wiederholung nach 100 und 96 ms. Die Stichprobe enthält keine TV-Ausgabelatenz. Der erste Aufruf pro Lauf ist kein garantierter Kaltstart.
+
+Alle 55 erfassten Rasterzustände beim schnellen Blättern waren vollständig. Alle 105 zugeordneten Fokuszeichnungen blieben unter 50 ms. Median 17,3 bzw. 16,0 ms, p95 34,3 bzw. 34,7 ms. Der erste App-Aufruf und die Rückkehr zur Startseite schwanken weiterhin deutlich.
+
+## Ansichtswechsel mit 5.8.0
+
+Zwei Durchläufe mit demselben Entwicklungsstick, Profil Balanced und dem unten beschriebenen Test. Die Angaben reichen von der Eingabe im Launcher bis FrameCompleted nach der WebView-Zeichenfreigabe. Der erste Aufruf pro Lauf kann bereits zwischengespeicherte Daten nutzen.
+
+| Wechsel | 5.7.0 | 5.8.0 Lauf 1 | 5.8.0 Lauf 2 |
+|---|---:|---:|---:|
+| Apps öffnen | 667 ms | 553 ms | 290 ms |
+| Apps erneut öffnen | 253 ms | 220 ms | 217 ms |
+| Apps zur Startseite | 266 ms | 278 ms | 281 ms |
+| Mediathek öffnen | 416 ms | 192 ms | 191 ms |
+| Filmdetails öffnen | 463 ms | 398 ms | 380 ms |
+| Dieselben Details erneut öffnen | 396 ms | 129 ms | 293 ms |
+| Zurück zur Mediathek | 192 ms | 127 ms | 105 ms |
+| Erneut zurück zur Mediathek | 189 ms | 169 ms | 132 ms |
+
+Im ersten Lauf waren beim erneuten Aufruf der Apps drei Bilder und beim Einstieg in die Mediathek fünf Poster im ersten erfassten Raster noch offen. Das vollständige Raster war nach 231 bzw. 221 ms fertig. Im zweiten Lauf waren alle erfassten Raster vollständig.
+
+Beim schnellen Blättern waren in beiden Läufen alle 22 bzw. 31 erfassten Rasterzustände vollständig. Die 56 bzw. 52 zugeordneten Fokuszeichnungen blieben unter 50 ms. Der Median stieg von 13,4 auf 18,2 bzw. 19,0 ms, p95 von 29,3 auf 32,6 bzw. 34,5 ms. Die Rückkehr aus Apps und einzelne Fokusbewegungen sind damit langsamer. Die Zielzeiten für komplette Ansichtswechsel bleiben offen.
+
+Nach Installation zeichnete Android die native Startansicht nach 246 ms. Der Systemstartbefehl meldete 511 ms TotalTime. Die vollständige WebView nahm nach 3,80 s Eingaben an. Beim Test über die Fire-TV-Einstellungen meldete der Launcher 172 und 64 ms ab onResume. Die wenigen Stichproben erlauben keine verlässliche Aussage über eine Änderung der Startzeit.
+
+## Navigation und Ansichtswechsel mit 5.7.0
+
+Fire TV Stick der 3. Generation mit Fire OS 7 und Balanced. Für den Vergleich lief auf demselben Stick zuerst der gepushte Stand 4.11.0. Jeweils drei Durchgänge mit je 24 Richtungseingaben ab dem zweiten Poster. Android fasst schnelle Eingaben zusammen. Die Tabelle zählt die zugeordneten Fokuszeichnungen bis FrameCompleted. Die physische Fernbedienung und die Ausgabe am Fernseher sind nicht enthalten.
+
+| Stand | Zeichnungen | Median | p95 | Unter 33 ms | Unter 50 ms |
+|---|---:|---:|---:|---:|---:|
+| 4.11.0 | 46 | 14,3 ms | 62,3 ms | 37 | 42 |
+| 5.7.0 | 47 | 13,4 ms | 29,3 ms | 45 | 47 |
+
+In einer frühen 5.7-Testversion meldete Android in 26 von 32 erfassten Rasterzuständen beim schnellen Hin- und Herblättern fehlende Bilder. Die Endfassung hält einen Vorrat auch für den Richtungswechsel vor. Sie meldete bei 20 von 20 Zuständen in den drei Fokusläufen alle erwarteten Bilder. Der Zähler erfasst Änderungen von Raster, Zeile und Bildanzahl. Er erfasst keine Ladeanzeigen der WebView und garantiert keine Vollständigkeit bei anderen Titeln oder ohne Cache.
+
+| Wechsel | Erster Aufruf | Wiederholung |
+|---|---:|---:|
+| Startseite zu Apps | 667 ms | 253 ms |
+| Startseite zur Mediathek | 416 ms | – |
+| Filmdetails | 463 ms | 396 ms |
+| Zurück zur Mediathek | 192 ms | 189 ms |
+
+Diese Zeiten laufen ab dem vom Launcher verarbeiteten Befehl bis zum abgeschlossenen Frame nach der WebView-Zeichenfreigabe. Die sichtbare Druckrückmeldung beginnt früher. Der zusätzliche Mess-Callback kann einen weiteren Frame kosten. Die Wechsel liegen über den Zielwerten von 50 bzw. 100 ms.
+
+Nach Installation zeichnete Android die native Startansicht 268 ms nach Beginn von onCreate. Der Systemstartbefehl meldete 502 ms TotalTime. Die vollständige WebView war nach 3,99 s eingabebereit. Die Vorschau kann schon vorher die obere Auswahl bewegen und Navigation entgegennehmen. Beim Wechsel über die Fire-TV-Einstellungen meldete der Launcher 161 und 102 ms ab onResume. Die Rückkehr aus laufender Videowiedergabe wurde nicht gemessen.
+
+### Ablauf wiederholen
+
+Auf dem Entwicklungsstick mit installierter Version 5.7 oder 5.8 und geladenem Filmkatalog führt `node tests/stick.cjs <IP>:5555` den Test aus. Die Messung öffnet Apps und Mediathek, zweimal dieselben Details und navigiert anschließend durch die Poster. Sie erfasst gezielt Zeitstempel und Frame-Statistiken unter `out/stick-*`. Zum Schluss schaltet sie den Messmodus aus und trennt nur die angegebene ADB-Verbindung. Für die automatisierten Oberflächentests ergänzen `tests/top-nav.cjs`, `tests/prewarm.cjs` und `tests/native-details.cjs` die bisherigen Tests.
+
 ## Native Hintergrundwechsel und Startleiste mit 4.11.0
 
 Fire TV Stick der 3. Generation, Balanced, drei Folgen zu je 24 Eingaben ab dem zweiten Poster. Android hat mehrere Eingaben für einen Zeichenvorgang zusammengefasst.

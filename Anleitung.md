@@ -30,7 +30,7 @@ Alle 15 Kategorien öffnen zuerst SchleimOS. Für 12 davon gibt es zusammen 20 n
 - **OK gedrückt halten** öffnet das Schnellmenü für den aktuellen Titel. „Als gesehen markieren“ setzt einen Haken. Der Titel bleibt sichtbar. Die Merkliste ist davon unabhängig. Auf der Detailseite bringt ↓ dich zu den Anbietern und zu ähnlichen Titeln, sofern der Katalog passende Treffer liefert.
 - **Einstellungen → Apps** – OK ändert die Sichtbarkeit. ← → verschiebt eine App. Der letzte Menüpunkt öffnet die App-Verwaltung von Fire TV.
 - **Einstellungen → SchleimOS → Meine Dienste** – Deine Anbieter manuell mit OK auswählen. Ohne Auswahl zeigt der Katalog alle Dienste. SchleimOS prüft keine Abos.
-- **Einstellungen → SchleimOS → Cinematic Preview** – Mit ← → zwischen Szenen, Trailer, Aus und Kamerafahrt wechseln. Standard sind Szenen. Bei „Trailer“ versucht die Detailseite nach 4,5 Sekunden, ein stummes YouTube-Video zu laden. Wenn es fehlt oder gesperrt ist, bleibt die Bildvorschau. Der Datensparmodus begrenzt die automatische Vorschau auf eine Kamerafahrt.
+- **Einstellungen → SchleimOS → Cinematic Preview** – Mit ← → zwischen Szenen, Standbild und Aus wechseln. In der Detailansicht öffnet „Trailer“ den Trailer oder die Suche in einer externen App. Es startet kein Video automatisch.
 - **Einstellungen → SchleimOS → Bildschirmschoner** – Mit ← → Aus, 2, 5, 10 oder 15 Minuten wählen. „Schoner starten“ zeigt die Szene sofort. Eine Taste beendet sie. Der Schoner läuft nur in SchleimOS. Klicktöne, Startklang, Maskottchen und Animationen lassen sich getrennt schalten.
 
 ## Bluetooth und Eingabe
@@ -71,7 +71,7 @@ Beim Start lädt SchleimOS den deutschen Katalog von JustWatch. Die inoffizielle
 
 Die Mediathek holt bis zu 30 Titel pro Katalogabfrage. Auf der Startseite lädt sie die nächste Posterreihe nach einer kurzen Pause vor. In der Mediathek kommen die sichtbaren Poster zuerst, danach bis zu zwei Reihen in Scrollrichtung. Der Datensparmodus lässt diese zusätzlichen Anfragen aus. Auch bei einer langen Merkliste verwendet das Raster höchstens 30 Filmkarten gleichzeitig.
 
-Die Auswahl reagiert direkt auf die Pfeiltasten. Beim schnellen Durchblättern bleibt das letzte Vorschaubild stehen. Sobald das neue Bild bereit ist, blendet es in 580 ms über das bisherige Bild. Fehlt das Szenenbild, versucht die App das Poster. Das gilt auch für die Suchergebnisse und ähnliche Filme. Bei ausgeschalteten Animationen entfällt die Überblendung.
+Die Auswahl reagiert direkt auf die Pfeiltasten. Beim Blättern in der Mediathek bleibt das letzte Vorschaubild bis zum nächsten verfügbaren Bild stehen. Bei aktivierten Animationen blendet Android das nächste Bild in 260 ms ein.
 
 Der Cache für komprimierte Bilder nutzt je nach Gerät 1 bis 3 MiB Arbeitsspeicher. Bei Speicherdruck gibt SchleimOS zwischengespeicherte Bilder frei. Der Dateicache bleibt über App-Neustarts hinweg erhalten, bis du ihn löschst oder Fire OS Platz benötigt. Die App legt keinen Suchverlauf im Katalogcache an.
 
@@ -94,4 +94,4 @@ Bei mindestens acht Titeln, acht Bewertungen und 1.024 Vergleichen bewertet das 
 
 Die sortierbare App-Übersicht ist unter anderem von [LtvLauncher](https://github.com/leanbitlab-org/LtvLauncher) inspiriert und eigenständig umgesetzt.
 
-Für die Glasflächen und die Hervorhebung per Fernbedienung dienten Apples [tvOS-Beispiele](https://www.apple.com/newsroom/2025/06/apple-tv-brings-a-beautiful-redesign-and-enhanced-home-entertainment-experience/) und [Meet Liquid Glass](https://developer.apple.com/videos/play/wwdc2025/219/) als Orientierung. Die Darstellung läuft in der Fire-TV-WebView mit CSS.
+Für die Glasflächen und die Hervorhebung per Fernbedienung dienten Apples [tvOS-Beispiele](https://www.apple.com/newsroom/2025/06/apple-tv-brings-a-beautiful-redesign-and-enhanced-home-entertainment-experience/) und [Meet Liquid Glass](https://developer.apple.com/videos/play/wwdc2025/219/) als Orientierung. Seit Version 6 zeichnet Android die TV-Oberfläche direkt.

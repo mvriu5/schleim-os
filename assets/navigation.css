@@ -157,6 +157,16 @@ body:not(.still) #pairTV .pairPanel{animation-duration:.13s}
 }
 .still *,.still *:before,.still *:after{animation:none!important;transition:none!important}
 /* Android owns the focus outline when the remote cursor is active. */
+html[data-native-grid="6"] body>nav button{opacity:0;transition:none;transform:none}
+html.nativeCaption[data-native-grid="2"] #shelf .shLead{visibility:hidden}
+/* Chromium cannot sample the native art below its transparent surface. */
+html.nativeCaption body #titleDetail :is(.td-type,.td-back,.td-action,.td-window,.td-score,.td-empty),
+html.nativeCaption body #shelf .shGlass,
+html.nativeCaption .nativeSearch #finder.browsing .glass{
+ -webkit-backdrop-filter:none;backdrop-filter:none
+}
+html.nativeCaption body #titleDetail :is(.td-hero,.td-providers),
+html.nativeCaption body #shelf .shGlass{animation:none}
 html[data-native-grid="1"] #grid .tile.focus:after{display:none}
 html[data-native-grid="1"] body #grid .tile.focus:before,
 html[data-native-grid="2"] body #shelf .shPoster.lit:before{display:none}
@@ -164,6 +174,9 @@ html[data-native-grid="1"] #grid .tile.focus,
 html[data-native-grid="2"] body #shelf .shPoster.lit,
 html[data-native-grid="3"] body #finder .findCard.chosen,
 html[data-native-grid="4"] body #titleDetail .td-current .td-cover{box-shadow:none}
+/* Keep hit targets measurable while Android prepares the first frame. */
+html.nativeCaption[data-native-grid="1"] #grid,
+html.nativeCaption[data-native-grid="2"] #shelf .shTrack,
 html[data-poster-grid="1"] #grid,
 html[data-poster-grid="3"] #finder .findCards,
 html[data-poster-grid="4"] .td-cover{opacity:0}
@@ -198,3 +211,27 @@ body:not(.still,.fastNav) :is(.tile,.shPoster,.findCard,.td-cover,.sp-action,.ts
 }
 body.apps:not(.still,.fastNav) #grid{transition:transform .13s cubic-bezier(.2,.72,.24,1)}
 html[data-native-grid="1"] body.apps #grid{transition:none}
+
+html.nativeCaption body.apps:not(.highContrast) section:before{
+ -webkit-backdrop-filter:none;backdrop-filter:none;
+ background:linear-gradient(155deg,#ffffff10,transparent 58%),var(--milk)
+}
+
+/* Flat highlights avoid allocating a separate compositing mask per control. */
+html.nativeCaption body:not(.highContrast) :is(nav,#titleDetail,.shGlass,.shHelp){
+ --rim:#ffffff32;--shine:inset 0 1px #ffffff18,inset 0 -1px #ffffff08
+}
+html.nativeCaption body:not(.highContrast) :is(nav,.shGlass,.shHelp,.td-type,.td-back,.td-action,.td-window,.td-empty,.td-score):after{
+ content:none
+}
+html.nativeCaption body:not(.highContrast) :is(.td-title,.td-meta,.td-summary,.shGlass,.shHelp,nav){
+ text-shadow:0 1px #0006
+}
+html.nativeCaption body:not(.highContrast) nav{
+ -webkit-backdrop-filter:none;backdrop-filter:none;
+ background:linear-gradient(150deg,#ffffff0d,transparent),linear-gradient(var(--milk),var(--milk)),#0b0c1138
+}
+
+/* Preserve pointer targets and accessibility while Android owns all pixels. */
+html[data-native-page] body{opacity:0}
+html[data-native-page] #titleDetail [role=button]{transition:none}
