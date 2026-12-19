@@ -35,7 +35,7 @@
     astronaut.style.transform = 'translate3d('+at(1)+'vw,'+at(2)+'vh,0) translateY('+
       (.7*hover-.1).toFixed(3)+'vw) rotate('+(-.5-12.5*hover).toFixed(2)+'deg)'
     clock.parentNode.style.transform = 'translate3d('+at(3)+'vw,'+at(4)+'vh,0)'
-    flightTimer=setTimeout(fly,84)
+    flightTimer=setTimeout(fly,document.body.classList.contains('conserve')?168:84)
   }
 
   function prepare() {
@@ -194,7 +194,7 @@
     delay = Number.isFinite(+minutes) ? Math.min(1440,Math.max(0,+minutes)) : 5
     arm()
   }
-  window.Ambient = {start,activity,pause,resume,setDelay}
+  window.Ambient = {start,activity,pause,resume,setDelay,motionChanged}
   document.addEventListener('visibilitychange',sync)
   saver.addEventListener('click',event=>{event.stopPropagation();activity()})
   sync()

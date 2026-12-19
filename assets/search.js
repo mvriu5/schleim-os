@@ -17,11 +17,11 @@
  }
  function warmHome(items){
   releaseRow()
-  if(window.configLite||items.length<=5||document.hidden)return
+  if(window.allowPreload===false||window.configLite||items.length<=5||document.hidden)return
   const generation=warmGeneration
   const queue=items.slice(5,10).map(i=>i.poster).filter(u=>/^https:\/\/images\.justwatch\.com\/poster\//.test(u))
   function next(){
-   if(generation!==warmGeneration||!queue.length||window.configLite||document.hidden||
+   if(generation!==warmGeneration||!queue.length||window.allowPreload===false||window.configLite||document.hidden||
       document.body.matches('.shelving,.searching,.apps,.open,.inSystem,.tvSettingsOpen,.fastNav')||
       window.Details?.active||document.documentElement.matches('.orbiting,.tvPaused'))return
    const url=queue.shift()
@@ -128,7 +128,7 @@
    if(!view||settle!=null||document.hidden)return
    const cap=view.lite?2:4
    while(urgent.length&&running<cap)load(urgent.shift(),false)
-   if(!warming||urgent.length||!ahead.length||view.lite||window.configLite)return
+   if(!warming||urgent.length||!ahead.length||view.lite||window.configLite||window.allowPreload===false)return
    if(window.Details?.active||window.QuickMenu?.active||document.documentElement.classList.contains('orbiting'))return
    if(view.shelf&&document.body.classList.contains('searching'))return
    // No speculative I/O until the foreground queue has drained. One spare
@@ -153,7 +153,7 @@
   }
   function show(items,row,rows,parent,index=row*5){
    if(!items.length){if(view||live.size)clear();return}
-   const lite=!!window.configLite,col=index%5
+   const lite=!!window.configLite||window.allowPreload===false,col=index%5
    const same=view&&view.items===items
    if(same&&view.row===row&&view.rows===rows&&view.lite===lite&&!view.trimmed){
     if(view.col!==col){

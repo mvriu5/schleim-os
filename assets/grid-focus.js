@@ -83,7 +83,7 @@ const GridFocus=(()=>{
   if(!geometry)return
   grid=kind;selected=index;count=size
   root.dataset.nativeGrid=String(kind)
-  bridge.gridFocus(kind,index,size,config.motion&&!SceneMotion.reduced.matches,...geometry)
+  bridge.gridFocus(kind,index,size,config.motion&&Quality.level<2&&!SceneMotion.reduced.matches,...geometry)
   publish(state)
  }
  function accept(kind,from,to,size){

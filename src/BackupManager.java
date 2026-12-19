@@ -189,7 +189,9 @@ final class BackupManager {
         keys(root, "version", "config", "library");
         integer(root.get("version"), 1, 1);
         JSONObject config = root.getJSONObject("config"), lib = root.getJSONObject("library");
-        keys(config, "hidden","order","sound","motion","clicks","delay","scene","mascot","lite","cinema","boot","contrast");
+        keys(config, "hidden","order","sound","motion","clicks","delay","scene","mascot","lite","cinema","boot","contrast","profile");
+        if(config.has("profile"))
+            require(text(config.get("profile"), 11).matches("balanced|ultra|performance|eco"));
         strings(config, "hidden", 512, APP);
         strings(config, "order", 512, APP);
         for (String key : new String[]{"sound","motion","clicks","mascot","lite","boot","contrast"})

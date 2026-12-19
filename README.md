@@ -27,6 +27,19 @@ Wähle unter **Einstellungen → SchleimOS → Meine Dienste** deine Anbieter. O
 
 [Handy als Fernbedienung](Anleitung.md#handy-als-fernbedienung) · [Bluetooth und Controller](Anleitung.md#bluetooth-und-eingabe) · [Bildschirm spiegeln](Anleitung.md#bildschirm-spiegeln) · [Weltraumszenen](Weltraum/Alle.mp4)
 
+## Leistungsprofile mit 4.5
+
+Unter **Einstellungen → Töne und Bildschirm → Leistungsprofil** stehen vier Profile zur Wahl.
+
+| Profil | Verhalten |
+|---|---|
+| Balanced (Standard) | Reduziert bei langsamen Frames zuerst Unschärfe, Vorladen und Vorschauen. Bei anhaltender Last oder knappem Speicher pausieren auch Animationen. Die Effekte kehren stufenweise zurück. |
+| Ultra | Verwendet die gewählten Effekte unabhängig von den Framezeiten. |
+| Performance | Schaltet Unschärfe, automatische Vorschauen, Vorladen und bewegte Übergänge ab. |
+| Eco | Nutzt zusätzlich kleinere Bilder und einen ruhigen Hintergrund. |
+
+Deine Einstellungen für Animationen, Vorschauen und Datensparen bleiben erhalten. Ab Android 10 können Temperaturwarnungen des Systems die Effekte in allen Profilen begrenzen. SchleimOS bewertet die gemeldeten Framezeiten lokal im Vordergrund und speichert nur die Profilwahl.
+
 ## Lokale Suche mit 4.4
 
 SchleimOS durchsucht auch die zuletzt geladenen Kategorien der aktuellen Anbieterauswahl. Du kannst Titel und Genre kombinieren, etwa „Tulsa Drama“. Die Merkliste und bereits geladene Titel liefern die ersten Vorschläge. Der lokale Index ergänzt sie auf bis zu fünf Treffer. Danach folgt die Online-Antwort von JustWatch.
@@ -88,6 +101,7 @@ node tests/performance.cjs
 node tests/startup.cjs
 node tests/grid-focus.cjs
 node tests/catalog.cjs
+node tests/quality.cjs
 ```
 
 Für den Android-Build erwartet [build.ps1](build.ps1) diese lokalen Werkzeuge. Lege die entpackten Verzeichnisse unter `.tools/` ab.

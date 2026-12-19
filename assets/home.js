@@ -1,6 +1,6 @@
 'use strict'
 const $=s=>document.querySelector(s), tv=window.Stick
-let config={hidden:[],order:[],sound:true,motion:true,clicks:true,delay:2,lite:false,mascot:true,cinema:"scenes",boot:true,contrast:false}
+let config={hidden:[],order:[],sound:true,motion:true,clicks:true,delay:2,lite:false,mascot:true,cinema:"scenes",boot:true,contrast:false,profile:'balanced'}
 try{Object.assign(config,JSON.parse(tv?tv.read():localStorage.schleim||'{}'))}catch(e){}
 const demo=['Netflix','Prime Video','YouTube','Disney+','Spotify','ARD Mediathek','ZDF','Joyn','Plex','Silk','Twitch','WOW']
 const colors=['#190f19','#095aac','#fff','#10328e','#1ed760','#064d9d','#fc8600','#141523','#25252a','#167788','#7135c6','#2852a5']
@@ -25,14 +25,7 @@ const navIds=()=>apps?appNav:homeNav
 const delays=[0,2,5,10,15]
 let panel='main',restoreApp
 const previewNames={scenes:'Szenen',trailer:'Trailer',off:'Aus',still:'Kamerafahrt'}
-function preferences(){
- if(config.lite&&!window.configLite)SearchUI.releaseRow()
- window.configLite=config.lite
- document.body.classList.toggle('highContrast',config.contrast)
- document.body.classList.toggle('still',!config.motion)
- Mascot.enable(config.mascot)
- Cinema.mode(!config.motion?'off':config.lite&&config.cinema!=='off'?'still':config.cinema)
-}
+function preferences(){Quality.apply(true)}
 preferences()
 Ambient.setDelay(config.delay)
 function refresh(){
@@ -86,7 +79,6 @@ function element(parent,cls,label){
 }
 function render(){
  document.body.classList.toggle('open',edit)
- document.body.classList.toggle('still',!config.motion)
  visible=all.filter(a=>!config.hidden.includes(a.id))
  if(!visible.length)nav=3
  pos=Math.max(0,Math.min(pos,visible.length-1))
@@ -182,6 +174,13 @@ function settingLeaf(name){
  else Safety.notice('Diese Einstellung ist auf dem Fire TV verfügbar.')
 }
 function settingAction(name){
+ if(name.startsWith('profile:')){
+  const id=name.slice(8)
+  if(!Object.prototype.hasOwnProperty.call(Quality.names,id))return
+  config.profile=id
+  save();preferences();SystemPanels.refresh(false)
+  return
+ }
  switch(name){
   case 'refresh':return SystemPanels.refresh()
   case 'returnHome':
@@ -218,7 +217,7 @@ function menuItems(){
   ['Klicktöne',config.clicks],['Startklang',config.sound],['Animationen',config.motion],
   ['Cinematic Preview',previewNames[config.cinema]],['Schleim-Maskottchen',config.mascot],
   ['Datensparmodus',config.lite],['Bei Stick-Neustart öffnen',config.boot],
-  ['Amazon-Startseite','›']]
+  ['Amazon-Startseite','›'],['Leistungsprofil',Quality.names[Quality.profile()]]]
 }
 function options(moving=false){
  const box=$('#options'),previousStart=start
@@ -231,7 +230,8 @@ function options(moving=false){
  row===2?'← → · Wartezeit einstellen':row===7?(config.lite?'Datensparmodus begrenzt die Vorschau.':'← → · Trailer laden nach 4,5 s von YouTube.'):
  row===9?'Kleinere Bilder und keine automatischen Trailer.':
  row===10?'Gilt beim Neustart, sofern Fire OS es erlaubt.':
- row===11?'OK öffnet die ursprüngliche Fire-TV-Oberfläche.':'OK · Auswählen       ↩ · Zurück')
+ row===11?'OK öffnet die ursprüngliche Fire-TV-Oberfläche.':
+ row===12?'← → · Profil wechseln. Balanced passt die Grafik automatisch an.':'OK · Auswählen       ↩ · Zurück')
  if(moving&&start===previousStart&&box.children[row-start]){
   const prev=box.querySelector('.focus'),next=box.children[row-start]
   if(prev!==next){
@@ -287,6 +287,8 @@ function settingKey(k){
   if(row===1)config.lite=!config.lite
   if(row===2)return openPairing()
   if(row===3)return Safety.open('backup')
+ }else if(row===12){
+  Quality.cycle(dir)
  }else if(row===2){
   config.delay=delays[(delays.indexOf(config.delay)+dir+delays.length)%delays.length]
   Ambient.setDelay(config.delay)
@@ -299,7 +301,7 @@ function settingKey(k){
   if(row===3){settings(false);Ambient.start();return}
   if(row===4)config.clicks=!config.clicks
   if(row===5){config.sound=!config.sound;if(config.sound)play();else tone.pause()}
-  if(row===6){config.motion=!config.motion;document.body.classList.toggle('still',!config.motion)}
+  if(row===6)config.motion=!config.motion
   if(row===8)config.mascot=!config.mascot
   if(row===9)config.lite=!config.lite
   if(row===10)config.boot=!config.boot
@@ -435,7 +437,6 @@ document.addEventListener('keydown',e=>{
  if(code){e.preventDefault();key(code)}else if(e.key.length===1&&!e.ctrlKey&&!e.metaKey)physicalText(e.key)
 })
 document.addEventListener('pointerdown',()=>Ambient.activity(),true)
-document.body.classList.toggle('still',!config.motion)
 function navigationState(){
  // Keep only a navigation anchor, never search text, dialogs or pairing data.
  return JSON.stringify({app:apps?(visible[pos]?.id||restoreApp||''):null,

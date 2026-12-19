@@ -91,7 +91,7 @@
     timer=setTimeout(twinkle,8000)
   }
   motion.watch(()=>{
-    const hidden=motion.covered()||body.matches('.still,.open,.tvSettingsOpen,.inSystem')||
+    const hidden=motion.covered()||body.matches('.conserve,.still,.open,.tvSettingsOpen,.inSystem')||
       root.matches('.orbiting,.tvPaused')
     if(stars.hidden!==hidden)stars.hidden=hidden
     const paused=hidden||motion.blocked()||!!window.configLite

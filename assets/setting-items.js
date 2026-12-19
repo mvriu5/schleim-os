@@ -48,7 +48,7 @@
     detail('Modell',info.model,'Modellkennung des Fire TV.'),
     detail('System-Build',info.build,'Kennung der installierten Systemsoftware.'),
     detail('Android-Basis',info.android,'Android-Version und API-Level des Sticks.'),
-    detail('SchleimOS',info.version||'4.4.0','Version der installierten Oberfläche.'),
+    detail('SchleimOS',info.version||'4.5.0','Version der installierten Oberfläche.'),
     detail('Bildschirm',info.display,'Aktuelle Auflösung und Bildwiederholrate.','eye'),
     refresh())
    case 'storage':return page('Speicher',
@@ -64,7 +64,18 @@
     system('Amazon-Konto und Profile','account','Verwalte deine Anmeldung und die Profile auf dem Fire TV.'))
    case 4:return page('Töne und Bildschirm',
     link('Bildschirm','display','Auflösung, Kontrast und Bildschirmschoner.','eye',info.display),
-    audio(),mirror(),motion(),contrast())
+    audio(),mirror(),motion(),contrast(),
+    link('Leistungsprofil','profiles','Wähle, wie SchleimOS die Grafik an die Leistung des Sticks anpasst.','quick',Quality.names[Quality.profile()]))
+   case 'profiles':{
+    const descriptions={
+     balanced:'Passt Effekte und Vorladen automatisch an. Bei ruhigem Bild kehrt die volle Qualität zurück.',
+     ultra:'Volle Effekte und Vorschauen gemäß deinen Einstellungen. Kann bei schnellem Blättern ruckeln.',
+     performance:'Direkte Wechsel ohne Unschärfe, Kamerafahrten oder automatische Trailer. Poster bleiben scharf.',
+     eco:'Lädt kleinere Bilder, pausiert Hintergrundeffekte und zeigt den Schoner mit ruhiger Uhr.'
+    }
+    return page('Leistungsprofil',...Object.keys(descriptions).map(id=>
+     local(Quality.names[id],'profile:'+id,descriptions[id],'quick',id===Quality.profile()?'Aktiv':'')))
+   }
    case 'display':return page('Bildschirm',
     detail('Aktuelle Ausgabe',info.display,'Auflösung und Bildwiederholrate der Anzeige.','eye'),
     local('Bildschirmschoner','ambient','Mit OK wechselst du die Wartezeit in SchleimOS.','moon',prefs.delay?prefs.delay+' Min.':'Aus'),

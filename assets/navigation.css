@@ -151,3 +151,14 @@ body:not(.still) #pairTV .pairPanel{animation-duration:.13s}
 /* The Android overlay draws one continuous outline above the scrolling track. */
 html[data-native-grid="1"] #grid .tile.focus,
 html[data-native-grid="2"] body #shelf .shPoster.lit{box-shadow:none}
+/* Keep the selected card and readable contrast as the blur pass is removed. */
+body.conserve,body.conserve :is(#shelf,#finder,.tsCard,.sysPanel){
+ --frosted:none!important;
+}
+body.conserve:not(.highContrast){
+ --milk:rgba(25,34,49,.92);--shine:inset 0 0 0 1px #ffffff24
+}
+body.conserve #shelf .shPoster.lit .shLabel,
+body.conserve .findCard.chosen .findLabel{background:#12141dcf}
+body.conserve .filmPreview img{filter:none}
+body.eco #daySky{display:none}

@@ -26,6 +26,16 @@ import org.json.*;
 public class Home extends Activity {
     private WebView screen;
     private GridFocus focus;
+    private FrameMonitor frames;
+    private void startFrames(){
+        if(!ready||!resumed||hdmiLost)return;
+        if(frames==null)frames=new FrameMonitor(getWindow(),(pressure,thermal)->{
+            if(!resumed||!ready||hdmiLost||isDestroyed())return;
+            screen.evaluateJavascript("Quality.sample("+pressure+","+thermal+")",focus.measure?
+                result->android.util.Log.i("SchleimQuality","load="+pressure+" heat="+thermal+" effective="+result):null);
+        });
+        frames.start();
+    }
     private PosterRow posters;
     private static final String DEFAULT_RENDERER="view";
     private volatile boolean nativePosters;
@@ -44,6 +54,7 @@ public class Home extends Activity {
         if(ready||isDestroyed())return;
         ready=true;
         logReady("cold",startedAt);
+        startFrames();
         if((dirty||appsUpdated)&&resumed)screen.post(refreshPackages);
         if(hdmiLost||!resumed)screen.evaluateJavascript("Ambient.pause();Cinema.stop()",null);
     }
@@ -86,6 +97,7 @@ public class Home extends Activity {
         @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] devices) {
             if (isDestroyed() || !hdmi(devices)) return;
             hdmiLost = true;
+            if(frames!=null)frames.stop();
             focus.clear();
             invalidatePreview();
             js("Ambient.pause();Cinema.stop()");
@@ -93,6 +105,7 @@ public class Home extends Activity {
         @Override public void onAudioDevicesAdded(AudioDeviceInfo[] devices) {
             if (isDestroyed() || !hdmiLost || !hdmi(devices)) return;
             hdmiLost = false;
+            startFrames();
             // Return to the visible interface without pulling other apps out of playback.
             js("Ambient.resume();Ambient.activity();time()");
         }
@@ -143,6 +156,7 @@ public class Home extends Activity {
             invalidatePreview();
             readOptions(getPreferences(0).getString("config","{}"));
             ready=false;
+            if(frames!=null)frames.stop();
             focus.clear();
             navigation=null;
             startedAt=android.os.SystemClock.elapsedRealtime();
@@ -205,7 +219,7 @@ public class Home extends Activity {
     private void readOptions(String json){
         try {
             JSONObject c=new JSONObject(json);
-            lite=c.optBoolean("lite",false);
+            lite=c.optBoolean("lite",false)||"eco".equals(c.optString("profile"));
             clickSounds=c.optBoolean("clicks",true);
             media.setLite(lite);
             autoVideo=!lite&&c.optBoolean("motion",true)&&"trailer".equals(c.optString("cinema"));
@@ -571,6 +585,7 @@ public class Home extends Activity {
         boolean returning=HomeReturn.arrived();
         if(returning&&!ready)navigation=null;
         resumed=true;
+        startFrames();
         if(remote!=null)remote.resume();
         if(ready)screen.evaluateJavascript("resumeHome("+returning+","+hdmiLost+","+
             (dirty||appsUpdated)+","+(now-paused>60000)+")",result->logReady("warm",now));
@@ -592,6 +607,7 @@ public class Home extends Activity {
     }
     @Override protected void onPause() {
         paused=android.os.SystemClock.elapsedRealtime(); resumed=false; trailerRequest++;
+        if(frames!=null)frames.stop();
         focus.clear();
         controls.pause();invalidatePreview();
         if(ready)screen.evaluateJavascript("rememberNavigation();Ambient.pause();Cinema.stop()",null);
@@ -600,6 +616,7 @@ public class Home extends Activity {
     }
     @Override public void onTrimMemory(int level){
         super.onTrimMemory(level);
+        if(frames!=null&&(level==TRIM_MEMORY_RUNNING_LOW||level==TRIM_MEMORY_RUNNING_CRITICAL))frames.memory();
         if(posters!=null&&level>=TRIM_MEMORY_RUNNING_LOW)posters.trim();
         if(media!=null)media.trimMemory(level);
         if(ready && level>=TRIM_MEMORY_RUNNING_LOW)
@@ -607,6 +624,7 @@ public class Home extends Activity {
                 "Library.trim()":"SearchUI.trim();Details.trim()",null);
     }
     @Override protected void onDestroy() {
+        if(frames!=null)frames.destroy();
         posters.destroy();
         getSystemService(AudioManager.class).unregisterAudioDeviceCallback(display);
         if(remote!=null)remote.control("stop");

@@ -4,7 +4,7 @@
     ['Mein Fire TV','info gerät version neustart update entwickleroptionen speicher home-taste adb debugging'],
     ['Konto- und Profileinstellungen','konto profil amazon'],
     ['Apps','sortieren ausblenden einblenden anwendungen installierte'],
-    ['Töne und Bildschirm','bild audio sound spiegeln ton lautstärke'],
+    ['Töne und Bildschirm','bild audio sound spiegeln ton lautstärke leistungsprofil ultra balanced performance eco'],
     ['Fernbedienungen und Bluetooth-Geräte','controller kopfhörer koppeln tastatur maus keyboard gamepad'],
     ['Benutzereinstellungen','sprache uhrzeit jugendschutz standort'],
     ['Gerätesteuerung','infrarot fernseher hdmi'],

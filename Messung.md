@@ -1,5 +1,21 @@
 # SchleimOS auf dem Fire TV Stick der 3. Generation
 
+## Leistungsprofile mit 4.5.0
+
+Auf Fire OS 7 (API 28) lief **Balanced** mit der nativen Fokusmarkierung. Je Durchgang wurden 24 Richtungstasten ab dem zweiten Poster gesendet. Die Tabelle zählt separat gezeichnete Fokusänderungen. Mehrere Eingaben können in einem Bild zusammenfallen. `tests/focus.cjs` ordnet die Zeichenvorgänge über Zeitstempel den Android-Frames zu.
+
+| Lauf | Zugeordnete Zeichenvorgänge | Median bis onDraw | Median bis FrameCompleted | p95 bis FrameCompleted | Unter 50 ms bis FrameCompleted |
+|---|---:|---:|---:|---:|---:|
+| 1 | 21 | 9,0 ms | 22,5 ms | 147,8 ms | 17 |
+| 2 | 19 | 8,2 ms | 22,9 ms | 136,5 ms | 15 |
+| 3 | 18 | 7,1 ms | 15,5 ms | 48,3 ms | 18 |
+
+Die Zeit beginnt bei der Eingabeverarbeitung in der App. Funkübertragung und Ausgabe am Fernseher sind nicht erfasst. Zwei Läufe zeigen weiterhin einzelne deutliche Verzögerungen. Die Messung erlaubt keinen direkten Geschwindigkeitsvergleich mit 4.4.
+
+Die Automatik wertet jeweils 16 Frames aus. Sechs über 50 ms oder zwei ab 110 ms führen zur Reduktion. Bei einer erneuten Überlastung innerhalb von fünf Sekunden nach einer Erholung verdoppelt sich die Ruhezeit von acht auf 16 Sekunden. Zwei flüssige Messfenster erlauben eine frühere Erholung. Temperaturmeldungen sind auf diesem Stick über die Android-API nicht verfügbar. Die Zuordnung der Temperaturstufen wurde lokal getestet.
+
+Im abschließenden Gerätetest wechselte Balanced von Schnell nach acht Sekunden zu Reduziert und nach weiteren acht Sekunden zu Voll. Fire OS lehnte die zusätzlich angeforderte simulierte Speicherwarnung ab. Der Wechsel erfolgte unter realen Gerätebedingungen.
+
 ## Lokaler Suchindex mit 4.4.0
 
 Auf dem Stick mit Fire OS 7 und 32-Bit-ARM nutzte die installierte App SQLite FTS4 und die native Rust-Bibliothek. Eine separate Test-App ohne Netzwerkfreigabe verglich dieselbe Bibliothek mit Java anhand von 120 künstlichen Titeln in vier Kategorien. Für jede Variante liefen acht Aufwärmrunden und 31 Messungen in wechselnder Reihenfolge. Die Tabelle zeigt Mediane. Die Rust-Zeit enthält das Packen der Titel und den JNI-Aufruf.

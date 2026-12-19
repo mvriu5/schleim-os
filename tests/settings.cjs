@@ -136,8 +136,8 @@ async function run(browser){
     else await press(4)
     await expectGrid(id)
   }
-  assert.deepEqual([...pages].sort(),['audio','device','display','keys','mirror','network','region','storage'])
-  console.log('OK  12 lokale Kategorien, 8 Untermenüs, Gerätewerte, Schalter und Rückkehr zum Fokus')
+  assert.deepEqual([...pages].sort(),['audio','device','display','keys','mirror','network','profiles','region','storage'])
+  console.log('OK  12 lokale Kategorien, 9 Untermenüs, Gerätewerte, Schalter und Rückkehr zum Fokus')
 
   // Only an explicit Fire OS leaf may cross the bridge. Focusing it is local.
   await cards.first().click()
