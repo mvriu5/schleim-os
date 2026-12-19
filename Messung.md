@@ -1,5 +1,30 @@
 # SchleimOS auf dem Fire TV Stick der 3. Generation
 
+## Navigation in der Mediathek mit 4.0.1
+
+Auf demselben Stick unter Fire OS 7.7.1.8 wurde „Entdecken“ geöffnet. Nach dem Aufwärmen mit → und ← wurde die Android-Bildstatistik zurückgesetzt. Dann folgten per ADB 22 Richtungstasten in einem Durchgang. Die Abfolge war viermal →, ↓, viermal ←, ↓, viermal →, ↓, viermal ← und dreimal ↑. Die Tabelle zeigt den Prozessabschnitt von `dumpsys gfxinfo de.schleimos.tv framestats`. Die Zeitspanne umfasst auch die kurze Pause vor dem Auslesen.
+
+| Version und Lauf | Messdauer | Bilder | Median | 90. Perzentil | 95. Perzentil | Als verspätet markiert |
+|---|---:|---:|---:|---:|---:|---:|
+| 3.6.2 | 3,14 s | 23 | 46 ms | 250 ms | 250 ms | 23 |
+| 4.0 erster Entwurf | 4,24 s | 42 | 53 ms | 117 ms | 150 ms | 42 |
+| 4.0 Lauf 1 | 6,06 s | 91 | 32 ms | 150 ms | 200 ms | 91 |
+| 4.0 Lauf 2 | 3,46 s | 41 | 53 ms | 101 ms | 105 ms | 41 |
+| 4.0 Lauf 3 | 3,69 s | 37 | 61 ms | 93 ms | 125 ms | 37 |
+| 4.0.1 Lauf 1 | 4,64 s | 173 | 34 ms | 77 ms | 93 ms | 171 |
+| 4.0.1 Lauf 2 | 3,83 s | 150 | 36 ms | 53 ms | 69 ms | 150 |
+| 4.0.1 Lauf 3 | 4,44 s | 154 | 36 ms | 81 ms | 105 ms | 152 |
+
+In den drei Läufen von 4.0.1 lag die Bildzeit für 90 Prozent der Bilder bei höchstens 53 bis 81 ms. Android markierte weiterhin fast alle Bilder als verspätet. Bei schnellen Bewegungen sind Ruckler möglich. Die längeren Überblendungen liefern zusätzliche Zwischenbilder. Die Zahl der gezeichneten Bilder, die Zeitfenster und der Cachezustand unterscheiden sich. Für 3.6.2 liegt nur ein Vergleichslauf vor. Aus diesen Stichproben lässt sich keine feste Beschleunigung vom Tastendruck bis zur sichtbaren Reaktion ableiten.
+
+### Überblendungen und Bildspeicher prüfen
+
+`node tests/performance.cjs` simuliert in Edge einen langsamen Bildabruf, einen fehlgeschlagenen Abruf und weitere Eingaben während einer Überblendung. Der Test prüft die Deckkraft beider Bilder, die Rückkehr zum Poster und die Auswahl bei 503 Titeln. `./tests/java.ps1` prüft unter anderem die Wiederverwendung des Dateicaches, das Freigeben von Speicher und das Löschen während eines laufenden Schreibvorgangs.
+
+### Lokale Titelsuche
+
+Bei 120 Titeln benötigte die Suche in einem Durchlauf von `node rust/ranking.test.cjs` auf dem Windows-PC 0,0457 ms pro Anfrage in JavaScript und 0,0103 ms in Rust/WebAssembly. Beide lieferten dieselbe Reihenfolge. Die Messung umfasst nur die lokale Suche. Online-Abfragen, Bildabrufe und die Darstellung am Fernseher kommen hinzu.
+
 ## Was die Messungen zeigen
 
 Auf diesem Stick liefen SchleimOS und der dazugehörige WebView-Prozess bei einer Messung mit Version 3.2 im animierten Bildschirmschoner auf zusammen rund 1,21 CPU-Kernen. Die Hintergrunddienste hatten in derselben Stichprobe deutlich weniger Rechenzeit verbraucht. Die überarbeitete Version 3.3 begrenzt die Bewegungsrate im Schoner und vermeidet durchlaufende Animationen hinter anderen Ansichten.

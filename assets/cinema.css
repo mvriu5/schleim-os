@@ -1,13 +1,19 @@
 /* Keep the existing colour treatment and scrim in front of both shots.
    The slow movement runs once. Only transform and opacity change. */
+.cinemaVideo > img,.cinemaPaused > img,body.fastNav .filmPreview > img,
+body.fastNav .cinemaMotion,body.fastNav .cinemaSlide{
+  animation-play-state:paused!important
+}
 .sp-art > img.cinemaMotion,
 .td-art > img.cinemaMotion,
+body.fastNav .filmPreview > img.cinemaMotion,
 .filmPreview > img.cinemaMotion{
   transform-origin:66% 38%;
   animation:cinemaDrift 24s ease-in-out
 }
 .sp-art > img.cinemaSlide,
 .td-art > img.cinemaSlide,
+body.fastNav .filmPreview > img.cinemaSlide,
 .filmPreview > img.cinemaSlide{
   pointer-events:none;opacity:0;transition:none;
   transform-origin:66% 38%;

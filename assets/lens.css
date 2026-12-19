@@ -1,6 +1,7 @@
 /* Only the moving highlight needs a layer. At rest the controls use their
    existing glass and focus styling, even if a panel is rebuilt or hidden. */
 .sp-actions,.td-actions,.td-stars,#options,:where([data-lens-group]){position:relative}
+.qPanel button{position:relative;top:auto;right:auto}
 @media (prefers-reduced-motion:no-preference){
  body:not(.still) [data-gliding]::before{
   content:"";position:absolute;left:0;top:0;pointer-events:none;z-index:0;
@@ -12,10 +13,9 @@
  body:not(.still) #options[data-gliding]::before{border-radius:1.1vw}
  body:not(.still) .td-stars[data-gliding]::before{border-radius:1.6vw}
  body:not(.still) .qPanel[data-gliding]::before{border-radius:1.35vw}
- body:not(.still) [data-gliding]>*,
- body:not(.still) :is(.findKeys,.tsKeys)[data-gliding] [role=button]{z-index:1}
- #options[data-gliding] .row{position:relative}
- .qPanel[data-gliding] button{position:relative;top:auto;right:auto}
+ /* Do not create a separate stacking context for every key on each move. */
+ body:not(.still) [data-gliding] :is([data-lens-origin],.focus,.sp-focused,.td-current,.chosen,.lit){z-index:1}
+ body.fastNav [data-gliding]::before{box-shadow:none}
  body:not(.still) [data-gliding] :is(.focus,.sp-focused,.td-current,.chosen,.lit){
   background:transparent!important;box-shadow:none!important;
   -webkit-backdrop-filter:none!important;backdrop-filter:none!important

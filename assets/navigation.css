@@ -1,10 +1,10 @@
 :root{
  --milk:rgba(255,255,255,.125);
  --rim:transparent;
- --frosted:blur(1.35vw) saturate(.78) brightness(.72);
- --shine:0 .28vw .95vw #00000029,inset 0 0 .76vw #ffffff09;
+ --frosted:blur(clamp(6px,.78vw,14px)) saturate(.78) brightness(.72);
+ --shine:0 .22vw .62vw #00000029,inset 0 0 .42vw #ffffff09;
  --milk-focus:rgba(255,255,255,.90);
- --shine-focus:0 .24vw .94vw #0004,0 0 1.2vw #ffffff14
+ --shine-focus:0 .2vw .68vw #0004
 }
 /* Use the scene itself as the material. The keys share one blurred keyboard. */
 nav,#spotlight .sp-action,.sp-provider,.sp-score,
@@ -17,6 +17,14 @@ nav button.focus,#spotlight .sp-action.sp-focused,.shTab.lit,.shProvider.lit,
 .findKey.chosen,.row.focus,#pairTV .pairActions button.chosen{
  background:var(--milk-focus);color:#101116;border-color:transparent;
  box-shadow:var(--shine-focus);text-shadow:none
+}
+/* No backdrop pass for badges, nested buttons, or the solid provider grid.
+   The containing panel is already frosted. */
+.sp-provider,.sp-score,.td-type,#pairTV .pairActions button,.shProvider:not(.lit){
+ -webkit-backdrop-filter:none;backdrop-filter:none
+}
+body:not(.highContrast) :is(.sp-provider,.sp-score,.td-type){
+ background:#1b1c2175
 }
 aside,#pairTV .pairPanel,#safetyTV .safe-panel,.qPanel,.td-sheet{
  background:var(--milk);border:1px solid var(--rim);box-shadow:var(--shine);
@@ -53,7 +61,7 @@ nav:after,#spotlight .sp-action:after,.sp-provider:after,.sp-score:after,
 .shGlass:after,.shHelp:after,.shProvider:after,.td-type:after,.td-back:after,.td-action:after,
 .td-sheet:after,.td-window:after,.td-empty:after,.td-score:after,.td-clear:after,
 #finder .glass:after,aside:after,#pairTV .pairPanel:after,#pairTV .pairActions button:not(.chosen):after,
-.tsCard:not(.lit):after,.tsKeys:after,.tsSearch:not(.lit):after,
+.tsKeys:after,.tsSearch:not(.lit):after,
 .qPanel:after,.safe-panel:after,.safe-key:not(.safe-lit):after,#safeNotice:after{
  content:"";position:absolute;inset:-1px;pointer-events:none;border-radius:inherit;
  padding:1px;
@@ -79,20 +87,20 @@ body:before{z-index:2}
 body:not(.still) .sp-card:hover,body:not(.still) .td-action:active{transform:scale(1.035)}
 body:not(.still) .tile.focus:after,body:not(.still) .shPoster.lit:before{
  content:"";position:absolute;z-index:2;pointer-events:none;top:0;left:0;right:0;bottom:0;
- background:linear-gradient(145deg,#fff3,transparent 58%);border-radius:inherit;animation:lightIn .22s ease-out both
+ background:linear-gradient(145deg,#fff3,transparent 58%);border-radius:inherit;animation:lightIn .12s ease-out both
 }
 @keyframes lightIn{from{opacity:0;transform:translateY(.16vw)}to{opacity:1;transform:none}}
 /* Blend the selected title down to the same neutral tone as the grid. */
-#shelf,#finder.browsing{--frosted:blur(.68vw) brightness(.72)}
+body:not(.highContrast) :is(#shelf:not(.shRapid),#finder.browsing){--frosted:blur(clamp(4px,.5vw,9px)) brightness(.72)}
 #shelf,#finder.browsing{background:#0b0c11}
 #finder:not(.browsing){background:linear-gradient(170deg,#090b14a6,#171b285c 34%,#090a10d9 78%,#05060a)}
 .filmPreview{position:absolute;inset:0 0 auto;height:34vw;overflow:hidden;pointer-events:none}
 #finder:not(.browsing) .filmPreview{display:none}
 .filmPreview img{
  position:absolute;right:0;top:0;width:63vw;height:100%;object-fit:cover;object-position:50% 30%;
- filter:saturate(.55);animation:filmIn .31s ease-out both
+ filter:saturate(.55)
 }
-@keyframes filmIn{from{opacity:0}to{opacity:1}}
+.filmPreview .noArtwork{position:absolute;inset:0;background:#11141c}
 .filmPreview:after{
  content:'';position:absolute;inset:0;
  background:linear-gradient(0deg,#0b0c11 1%,transparent 66%),
@@ -121,4 +129,22 @@ body:not(.still) .tile.focus:after,body:not(.still) .shPoster.lit:before{
  box-shadow:none
 }
 .shMark{z-index:1}
+/* Keep entrances and scrolling in the same rhythm as the focus change.
+   Do not animate newly scrolled artwork on every held D-pad repeat. */
+.findCards,.findPanel,.cinema,.td-track,.td-strip{transition-duration:.125s}
+body:not(.still) :is(.shGlass,.td-hero,.td-providers,.td-sheet,.td-related,.qPanel,
+ .findKeys,.findField,.movieDetails,.sp-card,.sp-copy,.safe-panel),
+body:not(.still) #pairTV .pairPanel{animation-duration:.13s}
+.fastNav :is(.findCard,.td-cover){transition:none}
+.fastNav :is(.findCards,.td-track,.td-strip){transition-duration:.09s}
+.fastNav .findArt img.posterReady{animation:none;transition:none}
+.fastNav #shelf .shPoster.lit,.fastNav .findCard.chosen{
+ box-shadow:0 0 0 .2vw #f5fafc
+}
+.fastNav #shelf .shPoster.lit:after,.fastNav #finder .findCard.chosen .findArt:after{
+ background:linear-gradient(transparent 41%,#02060d9c 65%,#02050bf7 96%)
+}
+.fastNav .findCard.chosen .findLabel{
+ -webkit-backdrop-filter:none;backdrop-filter:none;background:#12141d96
+}
 .still *,.still *:before,.still *:after{animation:none!important;transition:none!important}

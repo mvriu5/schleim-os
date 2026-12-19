@@ -13,6 +13,7 @@ import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.media.SoundPool;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicReference;
 import java.io.ByteArrayInputStream;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -36,7 +37,7 @@ public class Home extends Activity {
     }
     private final ExecutorService browsePool=workers(4), searchPool=workers(2), trailerPool=workers(2);
     private static final java.util.regex.Pattern VIDEO_ID=java.util.regex.Pattern.compile("[A-Za-z0-9_-]{11}");
-    private volatile int latest;
+    private final AtomicReference<Catalog.Search> search=new AtomicReference<>();
     private volatile int trailerRequest;
     private volatile int previewRequest, searches, trailers;
     private volatile boolean lite, autoVideo, clickSounds;
@@ -48,7 +49,7 @@ public class Home extends Activity {
     private SoundPool sounds;
     private int tick,confirm;
     private long paused;
-    private volatile boolean dirty=true;
+    private volatile boolean dirty=true, appsUpdated;
     private volatile boolean hdmiLost;
     private final AudioDeviceCallback display = new AudioDeviceCallback() {
         private boolean hdmi(AudioDeviceInfo[] devices) {
@@ -70,7 +71,7 @@ public class Home extends Activity {
         }
     };
     private final Runnable refreshPackages=()->{
-        if(dirty&&ready&&resumed&&!isDestroyed())screen.evaluateJavascript("refresh()",null);
+        if((dirty||appsUpdated)&&ready&&resumed&&!isDestroyed())screen.evaluateJavascript("refresh()",null);
     };
     private final BroadcastReceiver changes = new BroadcastReceiver() {
         @Override public void onReceive(Context c,Intent intent) {
@@ -85,8 +86,7 @@ public class Home extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         Bridge bridge=new Bridge();
-        bridge.preload=new FutureTask<>(bridge::scan);
-        new Thread(bridge.preload,"App list").start();
+        bridge.scheduleScan();
         media=new MediaCache(getCacheDir());
         readOptions(getPreferences(0).getString("config","{}"));
         player=new TrailerPreview(this);
@@ -143,7 +143,7 @@ public class Home extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView w, WebResourceRequest r) { return true; }
             @Override public void onPageFinished(WebView w, String url) {
                 ready = true;
-                if(dirty&&resumed)w.post(refreshPackages);
+                if((dirty||appsUpdated)&&resumed)w.post(refreshPackages);
                 if(hdmiLost||!resumed)w.evaluateJavascript("Ambient.pause();Cinema.stop()",null);
             }
         });
@@ -264,76 +264,69 @@ public class Home extends Activity {
         }
         @JavascriptInterface public String readLibrary(){return getPreferences(0).getString("library","{}");}
         @JavascriptInterface public void saveLibrary(String json){getPreferences(0).edit().putString("library",json).apply();}
-        private String provider(String name) {
-            String n=name.toLowerCase(Locale.ROOT);
-            if(n.startsWith("netflix")) return "com.netflix.ninja";
-            if(n.contains("prime video")||n.equals("amazon video")||n.endsWith("amazon channel")) return "com.amazon.firebat";
-            if(n.startsWith("disney")) return "com.disney.disneyplus";
-            if(n.startsWith("ard")) return "de.swr.ard.avp.mobile.android.amazon";
-            if(n.startsWith("zdf")) return "com.zdf.android.mediathek";
-            if(n.equals("wow")) return "de.sky.online";
-            if(n.equals("hbo max")||n.equals("max")) return "com.hbo.hbonow";
-            if(n.startsWith("paramount+")) return "com.cbs.ca";
-            if(n.equals("youtube")) return "com.amazon.firetv.youtube";
-            if(n.startsWith("apple tv")) return "com.apple.atve.amazon.appletv";
-            if(n.equals("joyn")) return "de.prosiebensat1digital.seventv";
-            if(n.startsWith("plex")) return "com.plexapp.android";
-            if(n.startsWith("pluto tv")) return "tv.pluto.android";
-            if(n.startsWith("rtl+"))return "de.rtli.tvnow";
-            if(n.startsWith("crunchyroll"))return "com.crunchyroll.crunchyroid";
-            if(n.startsWith("mubi"))return "com.mubi";
-            if(n.startsWith("magentatv"))return "de.telekom.magentatv.firetv";
-            return "";
+        @JavascriptInterface public void cancelSearch(){
+            Catalog.Search old=search.getAndSet(null);
+            if(old!=null)old.cancel(trailerPool);
         }
         @JavascriptInterface public void search(String term,int id) {
-            latest=id;
-            request(term,id,null,null);
+            cancelSearch();
+            if(term==null||term.trim().length()<2||term.length()>128)return;
+            Catalog.Search job=new Catalog.Search();
+            search.set(job);
+            searchPool.execute(()->{
+                if(search.get()!=job)return;
+                String data;
+                try {searches++;data=Catalog.search(term,job);}
+                catch(Exception unavailable){data=ERROR;}
+                if(search.get()==job)deliver("SearchUI",id,data,false,job);
+            });
         }
         @JavascriptInterface public void browse(String category,String filters,int id) {
-            request(null,id,filters,category);
-        }
-        private void request(String term,int id,String filters,String category) {
-            (term==null?browsePool:searchPool).execute(()->{
-                if(term!=null && id!=latest)return;
-                String json;
+            if(category==null||!category.matches("popular|new|movies|shows")||filters==null||filters.length()>512)return;
+            final long version=media.catalogVersion();
+            browsePool.execute(()->{
+                boolean provisional=false;
                 try {
-                    JSONArray rows;
-                    if(term!=null){
-                        searches++;
-                        String result=Catalog.search(term);
-                        if(id!=latest)return;
-                        rows=new JSONArray(result);
-                    }
-                    else{
-                        JSONArray selected=new JSONArray(filters);
-                        String[] codes=new String[selected.length()];
-                        for(int i=0;i<codes.length;i++)codes[i]=selected.getString(i);
-                        String saved=media.getCatalog(category,codes,lite?3600000:900000);
-                        if(saved==null){
-                            try{
-                                saved=Catalog.browse(codes,category);
-                                media.putCatalog(category,codes,saved);
-                            }catch(Exception offline){
-                                saved=media.getCatalog(category,codes,72*3600000L);
-                                if(saved==null)throw offline;
-                                js("Safety.notice('Offline · Gespeicherter Katalog')");
-                            }
+                    JSONArray selected=new JSONArray(filters);
+                    String[] codes=new String[selected.length()];
+                    for(int i=0;i<codes.length;i++)codes[i]=selected.getString(i);
+                    String data=media.getCatalog(category,codes,lite?3600000:900000);
+                    if(data==null){
+                        String previous=media.getCatalog(category,codes,72*3600000L);
+                        if(previous!=null && previous.length()>2){
+                            deliver("Library",id,upgrade(previous),true,null);
+                            provisional=true;
                         }
-                        rows=new JSONArray(saved);
-                    }
-                    Map<String,Intent> installed=targets;
-                    for(int i=0;i<rows.length();i++){
-                        JSONArray offers=rows.getJSONObject(i).getJSONArray("offers");
-                        for(int j=0;j<offers.length();j++){
-                            JSONObject item=offers.getJSONObject(j);
-                            String pkg=provider(item.getString("name"));
-                            item.put("installed",installed.containsKey(pkg)).put("appId",pkg);
-                        }
-                    }
-                    json=rows.toString();
-                } catch(Exception e){json="{\"error\":\"Katalog momentan nicht erreichbar\"}";}
-                String script=(term==null?"Library":"SearchUI")+".result("+id+","+JSONObject.quote(json)+")";
-                runOnUiThread(()->{if(!isDestroyed()&&(term==null||latest==id))screen.evaluateJavascript(script,null);});
+                        data=Catalog.browse(codes,category);
+                        media.putCatalog(category,codes,data,version);
+                    } else data=upgrade(data);
+                    deliver("Library",id,data,false,null);
+                } catch(Exception e){
+                    deliver("Library",id,ERROR,false,null);
+                    if(provisional&&"popular".equals(category))js("Safety.notice('Offline · Gespeicherter Katalog')");
+                }
+            });
+        }
+        private static final String ERROR="{\"error\":\"Katalog momentan nicht erreichbar\"}";
+        // 3.x cached catalogues predate the package mapping. New results arrive
+        // ready to display without a second full JSON parse/serialize pass.
+        private String upgrade(String json)throws JSONException{
+            if(json.contains("\"appId\":")||json.length()<3)return json;
+            JSONArray rows=new JSONArray(json);
+            for(int i=0;i<rows.length();i++){
+                JSONArray offers=rows.getJSONObject(i).getJSONArray("offers");
+                for(int j=0;j<offers.length();j++){
+                    JSONObject o=offers.getJSONObject(j);
+                    o.put("appId",Catalog.provider(o.getString("name")));
+                }
+            }
+            return rows.toString();
+        }
+        private void deliver(String view,int id,String json,boolean provisional,Catalog.Search job){
+            final String script=view+".result("+id+","+JSONObject.quote(json)+","+provisional+")";
+            runOnUiThread(()->{
+                if(isDestroyed() || (job!=null && !search.compareAndSet(job,null)))return;
+                screen.evaluateJavascript(script,null);
             });
         }
         @JavascriptInterface public void cancelTrailer(){trailerRequest++;}
@@ -364,7 +357,7 @@ public class Home extends Activity {
             else trailerPool.execute(trailerTask);
         }
         @JavascriptInterface public void openOffer(String url,String name,String title) {
-            String pkg=provider(name);
+            String pkg=Catalog.provider(name);
             if(!targets.containsKey(pkg))return;
             if(!url.startsWith("https://")){launch(pkg);return;}
             Uri uri=Uri.parse(url);
@@ -392,20 +385,30 @@ public class Home extends Activity {
         }
         @JavascriptInterface public String read() { return getPreferences(0).getString("config","{}"); }
         @JavascriptInterface public void save(String value) { readOptions(value);getPreferences(0).edit().putString("config",value).apply(); }
-        private FutureTask<String> preload;
-        @JavascriptInterface public String apps() {
-            FutureTask<String> first=preload;
-            preload=null;
-            if(first!=null) {
+        private final java.util.concurrent.atomic.AtomicBoolean scanning=new java.util.concurrent.atomic.AtomicBoolean();
+        private volatile String snapshot="[]";
+        private void scheduleScan(){
+            if(!dirty||!scanning.compareAndSet(false,true))return;
+            dirty=false;
+            browsePool.execute(()->{
                 try {
-                    String list=first.get();
-                    if(!dirty) return list;
-                } catch(Exception ignored) {}
-            }
-            return scan();
+                    snapshot=scan();
+                    appsUpdated=true;
+                } catch(RuntimeException unavailable) {
+                    // Retain the last complete snapshot if PackageManager is restarting.
+                } finally {
+                    scanning.set(false);
+                    runOnUiThread(refreshPackages);
+                }
+            });
+        }
+        @JavascriptInterface public String apps() {
+            // Never make the WebView wait for the package manager on a cold boot.
+            scheduleScan();
+            appsUpdated=false;
+            return snapshot;
         }
         private String scan() {
-            dirty=false;
             PackageManager pm = getPackageManager();
             JSONArray list = new JSONArray();
             Map<String,Intent> found=new HashMap<>();
@@ -461,7 +464,7 @@ public class Home extends Activity {
         resumed=true;
         if(remote!=null)remote.resume();
         if(ready&&returning)screen.evaluateJavascript("returnHome()",null);
-        if(ready) screen.evaluateJavascript((hdmiLost?"":"Ambient.resume();Ambient.activity();resumeCinema();")+(dirty?"refresh();":"time();")+"if(SystemPanels.active)SystemPanels.refresh()",null);
+        if(ready) screen.evaluateJavascript((hdmiLost?"":"Ambient.resume();Ambient.activity();resumeCinema();")+((dirty||appsUpdated)?"refresh();":"time();")+"if(SystemPanels.active)SystemPanels.refresh()",null);
         if(ready && android.os.SystemClock.elapsedRealtime()-paused>60000)screen.evaluateJavascript("nextScene()",null);
     }
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
@@ -488,13 +491,17 @@ public class Home extends Activity {
     }
     @Override public void onTrimMemory(int level){
         super.onTrimMemory(level);
-        if(ready&&level>=TRIM_MEMORY_UI_HIDDEN)screen.evaluateJavascript("Library.trim()",null);
+        if(media!=null)media.trimMemory(level);
+        if(ready && level>=TRIM_MEMORY_RUNNING_LOW)
+            screen.evaluateJavascript(level>=TRIM_MEMORY_BACKGROUND||level==TRIM_MEMORY_RUNNING_CRITICAL?
+                "Library.trim()":"SearchUI.trim();Details.trim()",null);
     }
     @Override protected void onDestroy() {
         getSystemService(AudioManager.class).unregisterAudioDeviceCallback(display);
         if(remote!=null)remote.control("stop");
         screen.removeCallbacks(refreshPackages);
         controls.pause();invalidatePreview();backups.control("cancel");
+        search.set(null);
         browsePool.shutdownNow();searchPool.shutdownNow();trailerPool.shutdownNow();
         unregisterReceiver(changes);screen.destroy();sounds.release();super.onDestroy();
     }

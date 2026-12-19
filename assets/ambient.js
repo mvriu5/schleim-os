@@ -1,6 +1,8 @@
 // The only motion timer runs while the saver is visible and motion is enabled.
 ;(function () {
   const root = document.documentElement
+  const reduced = window.SceneMotion.reduced
+  const still = () => reduced.matches || document.body.classList.contains('still')
   const sky = document.getElementById('sky')
   const tint = document.createElement('div')
   tint.id = 'daySky'
@@ -11,7 +13,7 @@
   saver.id = 'orbit'
   saver.hidden = true
   document.body.appendChild(saver)
-  let awake = true, delay = 5, idleTimer, minuteTimer
+  let awake = true, delay = 5, idleTimer, idleAt=0, minuteTimer
   let clock, calendar, astronaut, flightTimer, started
   // Seconds in the two-minute orbit, astronaut x/y, clock x/y.
   const route = [
@@ -21,7 +23,7 @@
   ]
 
   function fly() {
-    if (saver.hidden || !foreground() || document.body.classList.contains('still')) return
+    if (saver.hidden || !foreground() || still()) return
     const elapsed = (performance.now()-started)/1000
     const t = elapsed%120
     let i = 1
@@ -114,7 +116,7 @@
       clock.textContent = now.toTimeString().slice(0,5)
       calendar.textContent = now.toLocaleDateString('de-DE',{weekday:'long', day:'numeric', month:'long'})
       // Stationary mode still changes positions once per minute to protect the panel.
-      if (document.body.classList.contains('still')) {
+      if (still()) {
         const side = now.getMinutes()%2
         astronaut.style.transform = 'translate('+(side ? 13 : 68)+'vw,'+(10+Math.random()*45)+'vh)'
         clock.parentNode.style.transform = 'translate('+(side ? 57 : 9)+'vw,'+(16+Math.random()*45)+'vh)'
@@ -123,13 +125,31 @@
     minuteTimer = setTimeout(updateTime, 60050 - now.getSeconds()*1000 - now.getMilliseconds())
   }
 
+  function idleCheck(){
+    idleTimer=null
+    const remaining=idleAt-performance.now()
+    if(remaining>0)idleTimer=setTimeout(idleCheck,Math.ceil(remaining))
+    else start()
+  }
   function arm() {
-    clearTimeout(idleTimer)
-    if (foreground() && delay > 0 && saver.hidden) idleTimer = setTimeout(start,delay*60000)
+    if (!foreground() || delay<=0 || !saver.hidden) {
+      clearTimeout(idleTimer)
+      idleTimer=null
+      return
+    }
+    // Holding a direction changes only the deadline, never recreates timers.
+    const target=performance.now()+delay*60000
+    if(idleTimer && target<idleAt){
+      clearTimeout(idleTimer)
+      idleTimer=null
+    }
+    idleAt=target
+    if(!idleTimer)idleTimer=setTimeout(idleCheck,delay*60000)
   }
   function start() {
     if (!foreground() || !saver.hidden) return
     clearTimeout(idleTimer)
+    idleTimer=null
     prepare()
     saver.hidden = false
     root.classList.add('orbiting')
@@ -153,8 +173,23 @@
     updateTime()
     arm()
   }
-  function pause() { awake=false; sync() }
-  function resume() { awake=true; sync() }
+  function pause() { awake=false; root.classList.add('tvPaused'); sync() }
+  function resume() {
+    const wasPaused=!awake
+    awake=true
+    root.classList.remove('tvPaused')
+    sync()
+    // Activity resume already calls resumeCinema(). HDMI wake only calls us.
+    if(wasPaused&&window.Cinema)window.Cinema.resumeIfIdle()
+  }
+  function motionChanged(){
+    if(saver.hidden)return
+    clearTimeout(flightTimer)
+    updateTime()
+    fly()
+  }
+  if(reduced.addEventListener)reduced.addEventListener('change',motionChanged)
+  else reduced.addListener(motionChanged)
   function setDelay(minutes) {
     delay = Number.isFinite(+minutes) ? Math.min(1440,Math.max(0,+minutes)) : 5
     arm()

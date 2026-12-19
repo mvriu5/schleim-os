@@ -41,7 +41,7 @@ body.trailerMode .td-relatedSummary{max-width:100%}
 .td-head,.td-offer{justify-content:space-between}
 .td-heading{font-size:1.95vw;letter-spacing:-.035em;font-weight:600}
 .td-window{overflow:hidden;margin:1.1vw -.8vw .5vw;padding:calc(.8vw - 1px);border-radius:2.05vw;position:relative}
-.td-track{display:flex;transition:transform 165ms cubic-bezier(.2,.8,.2,1)}
+.td-track{display:flex;transition:transform 130ms cubic-bezier(.2,.8,.2,1)}
 .td-offer,.td-empty{border-radius:1.34vw;height:6.55vw;padding:0 1.25vw}
 .td-offer{flex:none;width:21.65vw;margin-right:.8vw;position:relative;border:1px solid transparent}
 .td-offer.td-divided:before{content:'';position:absolute;left:calc(-.4vw - 1px);height:57%;width:1px;background:#ffffff30}
@@ -87,7 +87,7 @@ body.trailerMode .td-relatedSummary{max-width:100%}
 .td-relatedFacts{margin-top:.55vw}
 .td-relatedSummary{width:55vw;margin-top:1.1vw;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .td-rail{position:absolute;top:22.3vw;left:4.3vw;width:91.4vw;overflow:hidden;padding:1.3vw 1.2vw}
-.td-strip{display:flex;transition:transform 165ms cubic-bezier(.2,.8,.2,1)}
+.td-strip{display:flex;transition:transform 130ms cubic-bezier(.2,.8,.2,1)}
 /* Five cards plus four gaps span 89vw. Each horizontal step is 18.1vw. */
 #titleDetail .td-card{
  flex-direction:column;align-items:flex-start;flex:none;width:16.6vw;margin-right:1.5vw;
@@ -104,8 +104,8 @@ body.trailerMode .td-relatedSummary{max-width:100%}
 .td-badge{position:absolute;top:.82vw;right:.82vw;width:2.55vw;height:2.55vw;box-shadow:0 .14vw .78vw #0007;z-index:1}
 .td-cardName{margin-top:1.15vw;max-width:100%;font-size:1.48vw;font-weight:600}
 .td-year{font-size:1.22vw;margin-top:.32vw;color:#c5c6cf}
-body:not(.still) .td-related{animation:tdRise .19s cubic-bezier(.18,.75,.22,1) backwards}
+body:not(.still) .td-related{animation:tdRise .13s cubic-bezier(.18,.75,.22,1) backwards}
 /* A retained opacity animation isolates the children's backdrop from the art. */
-body:not(.still) .td-hero,body:not(.still) .td-sheet,body:not(.still) .td-providers{animation:tdRise .24s cubic-bezier(.18,.75,.22,1) backwards}
-body:not(.still) .td-providers{animation-delay:45ms}
-@keyframes tdRise{from{transform:translateY(.88vw);opacity:.2}to{transform:none;opacity:1}}
+body:not(.still) .td-hero,body:not(.still) .td-sheet,body:not(.still) .td-providers{animation:tdRise .12s cubic-bezier(.18,.75,.22,1) backwards}
+body:not(.still) .td-providers{animation-delay:18ms}
+@keyframes tdRise{from{transform:translateY(.64vw);opacity:.2}to{transform:none;opacity:1}}

@@ -1,4 +1,4 @@
-# SchleimOS 3.6.2 für Fire OS 7
+# SchleimOS 4.0.1 für Fire OS 7
 
 SchleimOS ist eine eigene Oberfläche auf deinem Fire TV Stick. Zurück bleibt innerhalb von SchleimOS. Den tanzenden Schleim beim Start überspringst du mit einer Taste.
 
@@ -57,7 +57,7 @@ Die Steuerung funktioniert lokal ohne Internet, solange SchleimOS im Vordergrund
 
 ## Datenschutz & Backup
 
-- Das Dashboard unter **Einstellungen → Datenschutz & Backup** zeigt lokale Zähler dieser SchleimOS-Sitzung. Es erfasst keinen systemweiten Netzwerkverkehr. Der Bildcache ist auf 25 MiB, der Katalogcache auf 4 MiB begrenzt. Kataloglisten werden 15 Minuten, im Datensparmodus bis zu einer Stunde wiederverwendet. Bei Netzproblemen können bis zu 72 Stunden alte Listen erscheinen.
+- Das Dashboard unter **Einstellungen → Datenschutz & Backup** zeigt lokale Zähler dieser SchleimOS-Sitzung. Es erfasst keinen systemweiten Netzwerkverkehr. Für Bilder stehen je nach freiem Speicher bis zu 64 MiB zur Verfügung, für Kataloglisten bis zu 4 MiB. Die App verwendet Listen 15 Minuten lang wieder, im Datensparmodus bis zu einer Stunde. Danach kann sie bis zu 72 Stunden alte Listen sofort anzeigen, während sie nach neuen Titeln sucht. Aktualisierte Listen erscheinen beim nächsten Aufruf der Kategorie. So bleibt deine Auswahl beim Stöbern an Ort und Stelle.
 - **Sicherung & Updates** mit verbundenem Handy öffnen. „Sicherung erstellen“ wählen, die verschlüsselte Datei auf dem Handy speichern und den 24-stelligen Code vom Fernseher getrennt aufbewahren. Beim Wiederherstellen wird der Code am TV eingegeben. Erst nach Bestätigung werden Einstellungen und Bibliothek ersetzt.
 - Die Update-Prüfung liest eine ausgewählte APK und vergleicht Paket, Signatur und Version mit der installierten App. Sie startet keine Installation. Unter Windows prüft `./Update-bereitstellen.ps1` die lokale APK.
 
@@ -69,9 +69,15 @@ Beim Start lädt SchleimOS den deutschen Katalog von JustWatch. Die inoffizielle
 
 [Messungen am Fire TV und Einordnung der Hintergrunddienste](Messung.md) · [Platzhalter beim Wechsel](docs/Skeleton33.png) · [Vorschau der Handy-Fernbedienung](docs/Handy33.png)
 
-Die Mediathek lädt bis zu 30 Titel pro Katalogabfrage und verwendet ihre Karten beim Wechsel zwischen Kategorien erneut. Während des Ladens siehst du Platzhalter. Bis zu fünf nahe Posterreihen bleiben im jeweiligen Raster. Der Datensparmodus verzichtet auf das Vorladen außerhalb der sichtbaren Zeilen. Der RAM-Cache für komprimierte Poster ist auf 1,5 MiB begrenzt.
+Die Mediathek holt bis zu 30 Titel pro Katalogabfrage. Auf der Startseite lädt sie die nächste Posterreihe nach einer kurzen Pause vor. In der Mediathek kommen die sichtbaren Poster zuerst, danach bis zu zwei Reihen in Scrollrichtung. Der Datensparmodus lässt diese zusätzlichen Anfragen aus. Auch bei einer langen Merkliste verwendet das Raster höchstens 30 Filmkarten gleichzeitig.
 
-Bei mindestens acht Titeln, acht Bewertungen und 1.024 Vergleichen wertet ein lokales Rust-Modul die Übereinstimmung von Genres, Erscheinungsjahr und Art des Titels aus. Es ist als WebAssembly in der App enthalten. Der Selbsttest läuft ohne persönliche Daten. Unter **Einstellungen → Datenschutz & Backup → Datenschutz-Dashboard** kannst du prüfen, ob „Rust und JavaScript“ verfügbar sind. JavaScript übernimmt kleinere oder nicht unterstützte Fälle. Bewertung und Merkliste werden nicht an einen Empfehlungsdienst geschickt.
+Die Auswahl reagiert direkt auf die Pfeiltasten. Beim schnellen Durchblättern bleibt das letzte Vorschaubild stehen. Sobald das neue Bild bereit ist, blendet es in 580 ms über das bisherige Bild. Fehlt das Szenenbild, versucht die App das Poster. Das gilt auch für die Suchergebnisse und ähnliche Filme. Bei ausgeschalteten Animationen entfällt die Überblendung.
+
+Der Cache für komprimierte Bilder nutzt je nach Gerät 1 bis 3 MiB Arbeitsspeicher. Bei Speicherdruck gibt SchleimOS zwischengespeicherte Bilder frei. Der Dateicache bleibt über App-Neustarts hinweg erhalten, bis du ihn löschst oder Fire OS Platz benötigt. Die App legt keinen Suchverlauf im Katalogcache an.
+
+Die Suche zeigt nach einer kurzen Eingabepause bis zu fünf Vorschläge aus den geladenen Kategorien und deiner Merkliste. Die Online-Suche läuft zusätzlich. Ab 64 lokalen Titeln und vier Zeichen kann das Rust-Modul die Titelsuche übernehmen. Es berücksichtigt auch Schreibweisen wie „Muenchen“ für „München“.
+
+Bei mindestens acht Titeln, acht Bewertungen und 1.024 Vergleichen bewertet das Rust-Modul außerdem die Übereinstimmung von Genres, Erscheinungsjahr und Art des Titels. Es ist als WebAssembly in der App enthalten. Der Selbsttest läuft ohne persönliche Daten. Unter **Einstellungen → Datenschutz & Backup → Datenschutz-Dashboard** kannst du prüfen, ob „Rust und JavaScript“ verfügbar sind. JavaScript übernimmt kleinere oder nicht unterstützte Fälle. Bewertung und Merkliste werden nicht an einen Empfehlungsdienst geschickt.
 
 ## Installation und Updates
 

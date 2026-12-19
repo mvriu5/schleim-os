@@ -19,12 +19,21 @@
  }
  const history=[]
  let item,offers,rows,level,which,overlay,track,saveBtn,rateBtn,seenBtn,seenMark,closing,related,nearby
+ let warmRelated,lastArt,artTimer
  const lib=()=>window.Library
  const ready=o=>o.installed
  const valid=s=>/^https:\/\/images\.justwatch\.com\//i.test(s)
  const limit=(v,min,max)=>Math.max(min,Math.min(v,max))
- function artwork(){
-  const art=node(view,'art')
+ function artwork(art){
+  if(art.firstChild)return
+  const url=valid(item.backdrop)?item.backdrop:item.poster
+  if(!valid(url))return
+  if(lastArt&&lastArt.src===url&&lastArt.lite===!!window.configLite){
+   art.appendChild(lastArt)
+   lastArt=null
+   clearTimeout(artTimer)
+   return
+  }
   const pic=new Image(),source=item
   function poster(){
    if(source!==item||!pic.isConnected||!valid(item.poster))return
@@ -33,7 +42,8 @@
    pic.src=item.poster
   }
   pic.alt=''
-  pic.decoding='async'
+  pic.decoding='async';pic.fetchPriority='high'
+  pic.lite=!!window.configLite
   art.appendChild(pic)
   if(valid(item.backdrop)){
    pic.onerror=poster
@@ -41,12 +51,19 @@
    pic.src=item.backdrop
   }else poster()
  }
+ // Keep one decoded hero for a brief return visit, never a page per title.
+ function trim(){
+  clearTimeout(artTimer)
+  lastArt=warmRelated=null
+ }
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)trim()})
  function focus(y,x){
   const old=view.querySelector('.td-current')
-  if(old)old.classList.remove('td-current')
   level=y
   which[y]=limit(x,0,rows[y].length-1)
   const active=rows[y][which[y]]
+  if(old===active)return
+  if(old)old.classList.remove('td-current')
   active.classList.add('td-current')
   if(y===2){
    const start=limit(which[y]-2,0,Math.max(0,offers.length-4))
@@ -54,7 +71,7 @@
    separators(start)
   }
   if(y===3&&nearby)paintRelated()
-  if(active!==old)window.Lens?.move(active)
+  window.Lens?.move(active)
  }
  function separators(start){
   rows[2].forEach((el,i)=>el.classList.toggle('td-divided',i>start&&i<start+4))
@@ -67,6 +84,8 @@
   return el
  }
  function label(el,glyph,text){
+  if(el.getAttribute('aria-label')===text&&el.dataset.glyph===glyph)return
+  el.dataset.glyph=glyph
   el.textContent=''
   if(glyph)icon(el,glyph)
   node(el,'label',text)
@@ -150,7 +169,14 @@
   separators(0)
  }
  function playPreview(){
-  window.Cinema?.select(item,view.querySelector('.td-art'))
+  if(!api.active||overlay)return
+  if(related){
+   if(nearby)related.preview(nearby[which[3]])
+   return
+  }
+  const art=view.querySelector('.td-art')
+  artwork(art)
+  window.Cinema?.select(item,art)
  }
  function markRelated(card,value){
   const seen=lib().seen(value)
@@ -168,22 +194,35 @@
   if(related.start===start)return
   related.start=start
   related.strip.style.transform='translate3d(-'+start*18.1+'vw,0,0)'
-  // Keep the five visible posters plus one on either side while scrolling.
-  rows[3].forEach((card,j)=>{
-   const img=card.querySelector('img')
-   if(j<start-1||j>start+5){
-    if(img){img.removeAttribute('src');img.remove()}
-    return
-   }
+  // Keep only the visible posters plus one on either side. Wait for the
+  // remote to settle before warming neighbours; skip that work in Lite.
+  const state=related
+  const margin=window.configLite?0:1
+  clearTimeout(state.timer)
+  state.live.forEach((pic,j)=>{
+   if(j>=start-margin&&j<start+5+margin)return
+   state.live.delete(j)
+   if(pic){pic.onerror=null;pic.removeAttribute('src');pic.remove()}
+  })
+  const small=innerWidth*devicePixelRatio*.166<=166
+  function load(j,warm=false){
+   if(state.live.has(j)||!nearby[j])return
    const url=nearby[j].poster
-   if(img||!/^https:\/\/images\.justwatch\.com\/poster\//i.test(url))return
+   if(!/^https:\/\/images\.justwatch\.com\/poster\//i.test(url))return
    const pic=new Image()
    pic.alt='';pic.decoding='async'
-   if(j===start-1||j===start+5)pic.fetchPriority='low'
-   pic.onerror=()=>pic.remove()
-   card.querySelector('.td-cover').appendChild(pic)
-   pic.src=url
-  })
+   pic.fetchPriority=warm?'low':j===i?'high':'auto'
+   state.live.set(j,pic)
+   pic.onerror=()=>{pic.remove();state.live.set(j,null)}
+   rows[3][j].querySelector('.td-cover').appendChild(pic)
+   pic.src=small?url.replace('/s332/','/s166/'):url
+  }
+  load(i)
+  for(let j=start;j<start+5;j++)load(j)
+  if(margin)state.timer=setTimeout(()=>{
+   if(state!==related||document.hidden||document.documentElement.classList.contains('orbiting'))return
+   load(start-1,true);load(start+5,true)
+  },110)
  }
  function visit(value){
   // Retain data and cursors only, never the previous screen's images.
@@ -197,8 +236,18 @@
   const old=view.querySelector('.td-current')
   if(old)old.classList.remove('td-current')
   level=3
+  if(warmRelated&&warmRelated.items===nearby){
+   related=warmRelated
+   warmRelated=null
+   view.appendChild(related.root)
+   rows[3]=related.cards
+   rows[3].forEach((el,i)=>markRelated(el,nearby[i]))
+   focus(3,which[3])
+   return
+  }
+  warmRelated=null
   const root=node(view,'related')
-  const state=related={root,preview:lib().preview(root)}
+  const state=related={root,preview:lib().preview(root),live:new Map()}
   const link=node(root,'origin')
   icon(link,'up')
   node(link,'label','Ähnlich wie „'+item.title+'“')
@@ -237,8 +286,15 @@
  }
  function removeRelated(){
   if(!related)return
+  clearTimeout(related.timer)
   related.preview(null)
   related.root.remove()
+  if(nearby){
+   related.items=nearby
+   related.cards=rows[3]
+   related.start=-1
+   warmRelated=related
+  }
   related=null
   rows[3]=[]
  }
@@ -256,6 +312,8 @@
   else close()
  }
  function open(value){
+  if(api.active&&related&&value===current()){visit(value);return}
+  if(api.active&&!overlay&&!related&&value===item){refresh();focus(1,0);playPreview();return}
   if(api.active)close()
   show(value)
  }
@@ -269,7 +327,9 @@
   api.active=true
   view.hidden=false
   view.setAttribute('aria-label',item.title)
-  artwork()
+  const art=node(view,'art')
+  // Returning from a nested title initially shows only the related row.
+  if(!previous)artwork(art)
   const backButton=control(view,'back',0,back)
   icon(backButton,'back')
   backButton.setAttribute('aria-label','Zurück')
@@ -322,6 +382,14 @@
  function clear(){
   window.Cinema?.stop()
   removeRelated()
+  const pic=view.querySelector('.td-art > img')
+  if(pic&&pic.complete&&pic.naturalWidth&&!document.hidden){
+   clearTimeout(artTimer)
+   lastArt=pic
+   pic.onerror=null
+   pic.remove()
+   artTimer=setTimeout(()=>{lastArt=null},12000)
+  }
   view.textContent=''
   item=overlay=offers=rows=track=saveBtn=rateBtn=seenBtn=seenMark=nearby=null
  }
@@ -331,6 +399,7 @@
   view.hidden=true
   history.length=0
   clear()
+  warmRelated=null
   lib().onDetailsClosed()
  }
  function current(){
@@ -359,5 +428,5 @@
    else focus(level+1,which[level+1])
   }
  }
- const api=window.Details={open,close,key,current,refresh,active:false}
+ const api=window.Details={open,close,key,current,refresh,trim,resumeCinema:playPreview,active:false}
 })()

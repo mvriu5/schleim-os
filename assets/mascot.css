@@ -36,6 +36,8 @@ body>#slimeBuddy:before{
   background:radial-gradient(closest-side,#040d20a0,transparent)
 }
 .orbiting body>#slimeBuddy,.still>#slimeBuddy{display:none}
+#slimeBuddy.slimePaused,#slimeBuddy.slimePaused *,
+.fastNav #slimeBuddy,.fastNav #slimeBuddy *{animation-play-state:paused!important}
 @media (prefers-reduced-motion:reduce){
   #slimeBuddy *{animation:none!important}
   body>#slimeBuddy{display:none}

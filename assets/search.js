@@ -1,87 +1,199 @@
 ;(() => {
- // Both grids retain nearby rows. Moving focus is synchronous, but a held
- // direction key replaces pending fetches before another batch hits the TV.
+ // Each mounted grid has a bounded working set. Retain two rows in the
+ // direction of travel, one behind, and at most two on screen (25 images).
+ const mounted=new Set()
+ // The first row is already on Home. Warm a single row below it, two
+ // requests at a time, and hand the actual image nodes to the shelf.
+ const nextRow=new Map()
+ let warmDelay,warmGeneration=0
+ function releaseRow(){
+  ++warmGeneration
+  clearTimeout(warmDelay)
+  nextRow.forEach(img=>{
+   img.onload=img.onerror=null
+   img.removeAttribute('src')
+  })
+  nextRow.clear()
+ }
+ function warmHome(items){
+  releaseRow()
+  if(window.configLite||items.length<=5||document.hidden)return
+  const generation=warmGeneration
+  const queue=items.slice(5,10).map(i=>i.poster).filter(u=>/^https:\/\/images\.justwatch\.com\/poster\//.test(u))
+  function next(){
+   if(generation!==warmGeneration||!queue.length||window.configLite||document.hidden||
+      document.body.matches('.shelving,.searching,.apps,.open,.inSystem,.tvSettingsOpen,.fastNav')||
+      window.Details?.active||document.documentElement.matches('.orbiting,.tvPaused'))return
+   const url=queue.shift()
+   if(nextRow.has(url))return next()
+   const img=new Image()
+   img.fetchPriority='low';img.decoding='async';img.alt=''
+   nextRow.set(url,img)
+   img.onload=img.onerror=()=>{
+    img.onload=img.onerror=null
+    if(!img.naturalWidth)nextRow.delete(url)
+    next()
+   }
+   img.src=url
+  }
+  warmDelay=setTimeout(()=>{next();next()},850)
+ }
+ const columnOrder=Array.from({length:5},(_,focus)=>
+  [0,1,2,3,4].sort((a,b)=>Math.abs(a-focus)-Math.abs(b-focus)))
  function posterWindow(){
   const live=new Map()
-  let visibleTimer,warmTimer,first=-1,end=-1,previous=null,last=0
-  function reset(){
-   clearTimeout(visibleTimer)
-   clearTimeout(warmTimer)
-   first=end=-1
-   previous=null
+  let view=null,running=0,urgent=[],ahead=[],settle,warmTimer,idle,warming=false
+  function cancel(){
+   clearTimeout(settle);clearTimeout(warmTimer)
+   if(idle!=null)window.cancelIdleCallback(idle)
+   idle=null;settle=null;warming=false
+   urgent=[];ahead=[]
   }
   function discard(i,entry){
    live.delete(i)
+   if(entry.pending)running--
    const img=entry.img
-   if(img){img.onload=img.onerror=null;img.removeAttribute('src');img.remove()}
+   if(!img)return
+   img.onload=img.onerror=null
+   img.removeAttribute('src')
+   img.remove()
+  }
+  function reset(){
+   cancel()
+   view=null
+   live.forEach((entry,i)=>{if(entry.pending||!entry.img)discard(i,entry)})
   }
   function clear(){
    reset()
    live.forEach((entry,i)=>discard(i,entry))
+   mounted.delete(trim)
   }
-  function show(items,row,rows,parent){
-   if(previous===items&&first===row&&end===row+rows)return
-   const now=performance.now()
-   const moving=previous===items&&row!==first
-   const fast=moving&&now-last<150
-   const reverse=moving&&row<first
-   reset()
-   previous=items;first=row;end=row+rows;last=now
-   const lite=!!window.configLite
-   const before=lite||!reverse?1:2
-   const after=lite||reverse||rows===1?1:2
-   const from=Math.max(0,(first-before)*5),to=Math.min(items.length,(end+after)*5)
+  function trim(){
+   cancel()
+   if(!view){clear();return}
    live.forEach((entry,i)=>{
-    if(i<from||i>=to||entry.url!==items[i].poster){discard(i,entry);return}
-    const box=parent(i)
-    if(entry.img&&entry.img.parentNode!==box)box.prepend(entry.img)
-    if(!entry.img)box.classList.add('posterMissing')
+    if(i<view.start||i>=view.limit)discard(i,entry)
    })
-   function load(i,warm=false){
-    if(live.has(i))return
-    const box=parent(i),url=items[i].poster
-    const entry={url,img:null}
-    live.set(i,entry)
-    if(!/^https:\/\/images\.justwatch\.com\/poster\//i.test(url)){
-     box.classList.add('posterMissing')
+   view.trimmed=true
+   // If a key repeat delayed the final visible row, do not leave it blank.
+   if(!document.hidden){plan();ahead=[];pump()}
+  }
+  function load(i,warm){
+   const box=view.parent(i)
+   if(!box)return
+   const url=view.items[i].poster
+   const entry={url,img:null,pending:false}
+   live.set(i,entry)
+   if(!/^https:\/\/images\.justwatch\.com\/poster\//i.test(url)){
+    box.classList.add('posterMissing')
+    return
+   }
+   box.classList.remove('posterMissing')
+   const cached=nextRow.get(url)
+   const img=entry.img=cached||new Image()
+   if(cached){
+    nextRow.delete(url)
+    img.onload=img.onerror=null
+    if(img.complete&&img.naturalWidth){
+     img.classList.add('posterReady')
+     box.prepend(img)
      return
     }
-    box.classList.remove('posterMissing')
-    const img=entry.img=new Image()
-    img.alt='';img.decoding='async';img.fetchPriority=warm?'low':'auto'
-    img.onload=()=>{
-     img.onload=img.onerror=null
-     img.classList.add('posterReady')
-    }
-    img.onerror=()=>{
-     img.onload=img.onerror=null
-     if(live.get(i)!==entry)return
+   }
+   entry.pending=true
+   running++
+   img.alt='';img.decoding='async';img.fetchPriority=warm?'low':'high'
+   function finish(ok){
+    // Decode can finish after the same grid slot has been reassigned.
+    if(live.get(i)!==entry||!entry.pending)return
+    entry.pending=false
+    running--
+    img.onload=img.onerror=null
+    if(ok)img.classList.add('posterReady')
+    else{
      if(img.parentNode)img.parentNode.classList.add('posterMissing')
      img.remove();entry.img=null
     }
-    box.prepend(img)
-    img.src=url
+    pump()
    }
-   const start=first*5,limit=Math.min(to,end*5)
-   function reveal(){
-    for(let i=start;i<limit;i++)load(i)
-    if(lite)return
-    const queue=[]
-    if(reverse)for(let i=start-1;i>=from;i--)queue.push(i)
-    else for(let i=limit;i<to;i++)queue.push(i)
-    function warm(){
-     if(document.hidden||window.Details?.active||document.documentElement.classList.contains('orbiting'))return
-     while(queue.length&&live.has(queue[0]))queue.shift()
-     if(!queue.length)return
-     load(queue.shift(),true)
-     if(queue.length)warmTimer=setTimeout(warm,42)
-    }
-    if(queue.length)warmTimer=setTimeout(warm,rows===1?380:105)
+   img.onerror=()=>finish(false)
+   img.onload=()=>{
+    if(!img.decode){finish(true);return}
+    img.decode().then(()=>finish(true),()=>finish(img.naturalWidth>0))
    }
-   if(fast)visibleTimer=setTimeout(reveal,90)
-   else reveal()
+   box.prepend(img)
+   if(!cached||img.complete)img.src=url
   }
-  return {show,clear,reset}
+  function pump(){
+   if(!view||settle!=null||document.hidden)return
+   const cap=view.lite?2:4
+   while(urgent.length&&running<cap)load(urgent.shift(),false)
+   if(!warming||urgent.length||!ahead.length||view.lite||window.configLite)return
+   if(window.Details?.active||window.QuickMenu?.active||document.documentElement.classList.contains('orbiting'))return
+   if(view.shelf&&document.body.classList.contains('searching'))return
+   // No speculative I/O until the foreground queue has drained. One spare
+   // slot remains available for an immediate focus change.
+   while(ahead.length&&running<2)load(ahead.shift(),true)
+  }
+  function startWarm(){
+   idle=null;warming=true;pump()
+  }
+  function plan(){
+   const {row,rows,col,start,limit,reverse,from,to}=view
+   urgent=[];ahead=[]
+   const add=(line,queue)=>{
+    for(const c of columnOrder[col]){
+     const i=line*5+c
+     if(i>=from&&i<to&&!live.has(i))queue.push(i)
+    }
+   }
+   for(let j=0;j<rows;j++)add(row+j,urgent)
+   if(view.lite||view.trimmed)return
+   for(let j=0;j<2;j++)add(reverse?start/5-1-j:Math.ceil(limit/5)+j,ahead)
+  }
+  function show(items,row,rows,parent,index=row*5){
+   if(!items.length){if(view||live.size)clear();return}
+   const lite=!!window.configLite,col=index%5
+   const same=view&&view.items===items
+   if(same&&view.row===row&&view.rows===rows&&view.lite===lite&&!view.trimmed){
+    if(view.col!==col){
+     view.col=col
+     if(urgent.length||ahead.length)plan()
+    }
+    pump()
+    return
+   }
+   const now=performance.now()
+   const moving=same&&view.row!==row
+   const rapid=moving&&now-view.time<145
+   const reverse=moving?row<view.row:false
+   cancel()
+   const start=row*5,limit=Math.min(items.length,(row+rows)*5)
+   const from=Math.max(0,start-(lite?0:reverse?10:5))
+   const to=Math.min(items.length,limit+(lite?0:reverse||rows===1?5:10))
+   view={items,parent,row,rows,col,start,limit,reverse,from,to,lite,time:now,
+         shelf:parent!==artAt,trimmed:false}
+   mounted.add(trim)
+   live.forEach((entry,i)=>{
+    const visible=i>=start&&i<limit
+    const obsolete=entry.pending&&!visible&&(reverse?i>=limit:i<start)
+    const box=i>=from&&i<to?parent(i):null
+    if(!box||obsolete||entry.url!==items[i].poster){discard(i,entry);return}
+    if(entry.img){
+     if(entry.img.parentNode!==box)box.prepend(entry.img)
+     if(entry.pending&&visible)entry.img.fetchPriority='high'
+    }
+    box.classList.toggle('posterMissing',!entry.img)
+   })
+   plan()
+   if(rapid&&urgent.length)settle=setTimeout(()=>{settle=null;pump()},72)
+   else pump()
+   if(ahead.length)warmTimer=setTimeout(()=>{
+    if(window.requestIdleCallback)idle=requestIdleCallback(startWarm,{timeout:160})
+    else startWarm()
+   },rows===1?400:rapid?210:120)
+  }
+  return {show,clear,reset,trim}
  }
  const posters=posterWindow()
  const root=document.createElement('div')
@@ -92,6 +204,7 @@
    <div class="findField glass">
     ${window.Ice.html('search')}
     <span role="searchbox" aria-label="Filme und Serien suchen" aria-readonly="true"></span>
+    <small class="findLocal" hidden>Lokale Treffer</small>
    </div>
    <div class="findKeys glass" role="group" aria-label="Deutsche Bildschirmtastatur"></div>
    <div class="findMessage" role="status"></div>
@@ -107,6 +220,7 @@
  const preview=Library.preview(root)
  const get=s=>root.querySelector(s)
  const field=get('[role=searchbox]'),keys=get('.findKeys'),cards=get('.findCards'),message=get('.findMessage')
+ const localStatus=get('.findLocal')
  get('.findBack').onclick=()=>window.key(4)
  const details=el(root,'movieDetails','')
  const heading=el(details,'movieHeading','')
@@ -120,7 +234,8 @@
   parent.appendChild(node)
   return node
  }
- let anchor,centers,lower=false,submitted=false
+ let anchor,centers,lower=false,submitted=false,chosen,layout,lastRow=0
+ let hintsTimer,scrollFrame,loading=false,cardPool=[]
  window.addEventListener('resize',()=>{centers=anchor=undefined})
  const controls={
   shift:['Groß- und Kleinschreibung',window.Ice.html('shift')],
@@ -129,6 +244,9 @@
   results:['Treffer','Treffer'+window.Ice.html('enter')]
  }
  function keyboard(){
+  const next=numbers?'symbols':lower?'lower':'upper'
+  if(layout===next)return
+  layout=next
   centers=undefined
   keys.textContent=''
   const letters=s=>Array.from(lower?s.toLowerCase():s)
@@ -167,86 +285,147 @@
  }
  function highlight(){
   const browsing=y===4&&!!items[selected]
-  preview(browsing?items[selected]:null)
+  if(browsing||root.classList.contains('browsing'))preview(browsing?items[selected]:null)
   const line=browsing?Math.floor(selected/5):0
-  if(browsing||root.classList.contains('browsing')){
-   root.classList.toggle('browsing',browsing)
+  root.classList.toggle('browsing',browsing)
+  if(line!==lastRow){
+   lastRow=line
    cards.style.transform='translate3d(0,-'+line*26.6+'vw,0)'
   }
-  posters.show(items,line,browsing?2:1,artAt)
+  if(items.length)posters.show(items,line,browsing?2:1,artAt,selected)
   if(browsing){
    const item=items[selected]
-   heading.textContent=item.title
-   subtitle.textContent=[item.type,item.year,...Library.serviceNames(item).slice(0,4)].filter(Boolean).join('   ·   ')
+   if(heading.textContent!==item.title)heading.textContent=item.title
+   const caption=cardPool[selected].caption
+   if(subtitle.textContent!==caption)subtitle.textContent=caption
   }
-  const prev=get('.chosen')
   const target=y===4?cards.children[selected]:keys.children[y].children[x]
-  if(prev===target)return
-  if(prev)prev.classList.remove('chosen')
+  if(chosen===target)return
+  if(chosen)chosen.classList.remove('chosen')
+  chosen=target
   if(target)target.classList.add('chosen')
   if(target&&y!==4)Lens.move(target)
  }
- function clearTimers(){clearTimeout(delay);clearTimeout(timeout)}
+ function clearTimers(){clearTimeout(delay);clearTimeout(timeout);clearTimeout(hintsTimer)}
  function waiting(value){
+  if(loading===value)return
+  loading=value
   root.classList.toggle('finding',value)
   cards.setAttribute('aria-busy',String(value))
  }
+ function trim(){
+  releaseRow()
+  mounted.forEach(release=>release())
+  cardPool.length=items.length
+ }
+ document.addEventListener('visibilitychange',trim)
+ function makeCard(i){
+  const card=document.createElement('div')
+  card.className='findCard'
+  el(card,'findArt','')
+  const panel=el(card,'findLabel','')
+  const name=el(panel,'findName',''),info=el(panel,'findInfo',''),service=el(panel,'findProviders','')
+  function text(node,value){if(node.textContent!==value)node.textContent=value}
+  card.setItem=item=>{
+   text(name,item.title)
+   text(info,[item.type,item.year].filter(Boolean).join(' · '))
+   const providers=Library.serviceNames(item)
+   text(service,providers.length?providers[0]+(providers.length>1?' +'+(providers.length-1):''):'Kein Angebot')
+   card.caption=[item.type,item.year,...providers.slice(0,4)].filter(Boolean).join('   ·   ')
+   Library.posterBadge(card,item)
+  }
+  card.onclick=()=>{
+   if(!items[i])return
+   y=4;selected=i;highlight();Details.open(items[i])
+  }
+  return card
+ }
+ function render(data){
+  items=data
+  const fragment=document.createDocumentFragment()
+  while(cards.children.length>items.length)cards.lastChild.remove()
+  items.forEach((item,i)=>{
+   const card=cardPool[i]||(cardPool[i]=makeCard(i))
+   card.setItem(item)
+   if(card.parentNode!==cards)fragment.appendChild(card)
+  })
+  cards.appendChild(fragment)
+  if(submitted&&items.length){submitted=false;y=4;selected=0}
+  if(y===4)highlight()
+  else posters.show(items,0,1,artAt)
+ }
+ function hints(id,query){
+  if(id!==seq||!api.active||!Library.localSearch)return
+  let matches
+  try{matches=Library.localSearch(query)}catch(e){return}
+  if(!Array.isArray(matches)||!matches.length)return
+  root.classList.add('hinted')
+  render(matches.slice(0,5))
+ }
  function update(value,retry=false){
   if(value.length>64)return
-  submitted=false
-  const q=term.trim()
+  const q=term.trim(),query=value.trim()
   term=value
-  field.textContent=term
-  field.scrollLeft=100000
-  if(!retry&&q.length>=2&&q===value.trim())return
+  if(field.textContent!==term){
+   field.textContent=term
+   cancelAnimationFrame(scrollFrame)
+   if(term.length>=20)scrollFrame=requestAnimationFrame(()=>{field.scrollLeft=100000})
+  }
+  if(!retry&&q.length>=2&&q===query)return
+  submitted=false
   clearTimers()
   const id=++seq
-  posters.clear()
-  items=[];selected=0;cards.textContent=''
+  if(window.Stick&&Stick.cancelSearch)Stick.cancelSearch()
+  if(query.length<2){posters.clear();cardPool=[]}
+  else if(items.length)posters.reset()
+  if(items.length){items=[];cards.replaceChildren()}
+  selected=0
   if(y===4){y=3;x=2;anchor=undefined;highlight()}
-  const query=term.trim()
+  root.classList.remove('hinted')
+  localStatus.hidden=true
   root.classList.toggle('typing',query.length>=2)
   waiting(query.length>=2)
   if(query.length<2){message.textContent=query?'Noch ein Zeichen für die Suche':'';return}
   message.textContent=''
+  hintsTimer=setTimeout(()=>hints(id,query),85)
   delay=setTimeout(()=>{
    if(id!==seq||!api.active)return
    if(!window.Stick||typeof Stick.search!=='function'){
-    waiting(false)
-    message.textContent='Die Live-Suche ist auf dem Fire TV verfügbar.'
+    result(id,'{"error":"Die Live-Suche ist auf dem Fire TV verfügbar."}')
     return
    }
    timeout=setTimeout(()=>result(id,'{}'),12000)
    try{Stick.search(query,id)}catch(e){result(id,'{}')}
-  },400)
+  },window.configLite?420:290)
  }
  function result(id,json){
   if(!api.active||Number(id)!==seq)return
   clearTimers()
   seq++
   waiting(false)
+  root.classList.remove('hinted')
   let data
   try{data=JSON.parse(json)}catch(e){}
+  if(items.length&&(!Array.isArray(data)||!data.length)){
+   localStatus.hidden=false
+   return
+  }
   if(!Array.isArray(data)){
+   posters.clear()
    message.textContent=(data&&data.error)||'Suche nicht erreichbar. Mit „Treffer“ erneut versuchen.'
    return
   }
-  items=data
-  message.textContent=items.length?'':'Keine Treffer in Deutschland. Versuche einen anderen Titel.'
-  items.forEach((item,i)=>{
-   const card=el(cards,'findCard','')
-   el(card,'findArt','')
-   Library.posterBadge(card,item)
-   const panel=el(card,'findLabel','')
-   el(panel,'findName',item.title)
-   el(panel,'findInfo',[item.type,item.year].filter(Boolean).join(' · '))
-   const providers=Library.serviceNames(item)
-   const label=providers.length>1?providers[0]+' +'+(providers.length-1):providers[0]
-   el(panel,'findProviders',label||'Kein Angebot')
-   card.onclick=()=>{y=4;selected=i;highlight();Details.open(item)}
-  })
-  posters.show(items,0,1,artAt)
-  if(submitted&&items.length){submitted=false;y=4;selected=0;highlight()}
+  // Keep the currently selected local result under the user's finger when
+  // the network answer arrives, even if the remote ranking differs.
+  if(y===4&&items[selected]){
+   const focus=items[selected]
+   const match=data.findIndex(i=>focus.id?i.id===focus.id:i.title===focus.title&&i.year===focus.year)
+   const value=match<0?focus:data.splice(match,1)[0]
+   selected=Math.min(selected,data.length)
+   data.splice(selected,0,value)
+  }
+  message.textContent=data.length?'':'Keine Treffer in Deutschland. Versuche einen anderen Titel.'
+  render(data)
  }
  function enter(){
   if(y===4){Details.open(items[selected]);return}
@@ -258,7 +437,7 @@
    case 'erase':update(term.slice(0,-1));break
    case 'results':
     if(items.length){y=4;selected=0;highlight()}
-    else if(root.classList.contains('finding'))submitted=true
+    else if(loading)submitted=true
     else if(term.length>=2)update(term,true)
     break
    default:update(term+value)
@@ -314,6 +493,6 @@
   }
  },true)
  function refresh(){items.forEach((item,i)=>Library.posterBadge(cards.children[i],item))}
- const api=window.SearchUI={open,key,setText,active:false,result,posterWindow,refresh,
+ const api=window.SearchUI={open,key,setText,active:false,result,posterWindow,refresh,trim,warmHome,releaseRow,
   current:()=>y===4?items[selected]:null,type,paint:highlight}
 })()

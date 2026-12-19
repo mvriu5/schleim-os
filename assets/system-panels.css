@@ -32,7 +32,7 @@
 .sysLong{font-size:2.91vw}
 .sysCopy{
   font-size:1.57vw;line-height:1.43;letter-spacing:-.012em;
-  white-space:pre-line;overflow-wrap:anywhere;width:97%;height:11.2vw;
+  white-space:pre-line;overflow-wrap:anywhere;width:97%;height:11.2vw;contain:layout style;
   color:#eff1f7
 }
 .sysPanel{
@@ -47,7 +47,7 @@
     -webkit-mask-composite:xor;mask-composite:exclude
   }
 }
-.sysList{position:relative}
+.sysList{position:relative;contain:layout style}
 .sysItem{
   display:flex;align-items:center;position:relative;cursor:default;
   color:#fff;font-size:1.56vw;font-weight:500;letter-spacing:-.018em;
@@ -81,6 +81,6 @@ body:not(.still) .sysList[data-gliding]:before{border-radius:1.72vw}
 .sysList[data-gliding] :is(.lit,[data-lens-origin]) .sysValue{color:white}
 .sysList[data-gliding] .sysItem.lit .ice{filter:none}
 @media (prefers-reduced-motion:no-preference){
-  .sysIntro,.sysList{animation:sysEntrance .21s cubic-bezier(.18,.75,.22,1) backwards}
+  .sysIntro,.sysList{animation:sysEntrance .125s cubic-bezier(.18,.75,.22,1) backwards}
   @keyframes sysEntrance{from{transform:translateY(.66vw);opacity:0}}
 }

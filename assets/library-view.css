@@ -13,7 +13,6 @@
 .shCaption{font-size:1.34vw;line-height:1.52;color:#e3eff7;margin-top:.32vw}
 .shStage{position:absolute;left:0;top:15.05vw;width:100%;height:41.2vw;overflow:hidden}
 .shTrack,.shSkeletons{display:flex;flex-wrap:wrap;width:90.16vw;margin:1.5vw auto 0}
-.shTrack{transition:transform .15s cubic-bezier(.2,.8,.2,1)}
 .shPoster,.shProvider,.shSkeleton{flex:none;position:relative;cursor:pointer;overflow:hidden;width:16.5vw;height:24.75vw;margin:0 .75vw 1.85vw;border-radius:1.32vw;transition:transform .115s ease-out;background:linear-gradient(150deg,#33566c,#152338)}
 .shSkeletons,.shPending .shTrack{display:none}
 .shPending .shSkeletons{display:flex;pointer-events:none}
@@ -43,7 +42,8 @@
 .shCheck{width:2.15vw;height:2.15vw;border-radius:50%;justify-content:center;border:1px solid currentColor;opacity:.5}
 .shProvider.checked .shCheck{background:var(--milk);color:white;opacity:1;border-color:#fff6}
 .shProvider.checked.lit .shCheck{background:#0001;color:#15161a}
-body:not(.still) .shGlass{animation:shEnter .17s ease-out}
+body:not(.still) .shGlass{animation:shEnter .13s ease-out}
+body:not(.still) #shelf .shPoster.lit:before{animation-duration:.12s}
 @keyframes shEnter{from{transform:translateY(-.45vw);opacity:0}to{transform:none;opacity:1}}
 /* Avoid rasterizing the entire moving poster stack and blurring the title
    on every repeat. Glass and the full focus effect return once at rest. */
@@ -53,3 +53,7 @@ body:not(.still) .shGlass{animation:shEnter .17s ease-out}
 #shelf.shRapid :is(.shTrack,.shPoster,.shProvider,.shTab){transition:none}
 #shelf.shRapid .shPoster.lit:before{display:none}
 #shelf.shRapid .shPoster.lit .shLabel{background:#12141d96}
+#shelf.shRapid .filmPreview img,#shelf.shRapid .shSkeletons{animation-play-state:paused}
+@media(prefers-reduced-motion:reduce){
+ #shelf :is(.shTrack,.shPoster,.shProvider,.shTab){transition:none}
+}

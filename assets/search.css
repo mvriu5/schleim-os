@@ -23,6 +23,7 @@
 .findField [role=searchbox]{white-space:pre;overflow:hidden;line-height:1.3}
 .findField [role=searchbox]:empty:after{content:"Filme und Serien suchen";color:#e4ecf7d9;font-weight:400}
 .findField [role=searchbox]:not(:empty):after{content:"";border-right:.16vw solid #90ffdc;margin-left:.23vw}
+.findLocal{margin-left:auto;white-space:nowrap;flex:none;color:#eceff4;padding-left:1vw}
 .findKeys{width:100%;margin:1vw auto 0;border-radius:2.15vw;padding:.77vw .87vw}
 .findField,.findKeys{position:relative}
 .findLine,.findKey,.findCards,.findOption{display:flex}
@@ -69,7 +70,7 @@
 .findCards{width:90vw;flex-wrap:wrap;margin:1.4vw auto 0;transition:transform .2s cubic-bezier(.22,.78,.26,1)}
 .findCard{position:relative;width:16.5vw;height:24.75vw;margin:0 .75vw 1.85vw;border-radius:1.35vw;overflow:hidden;background:#101926;text-align:left;pointer-events:auto}
 .findSkeletons{display:none;margin:1.4vw auto 0;width:90vw;pointer-events:none}
-.finding .findSkeletons{display:flex}
+.finding:not(.hinted) .findSkeletons{display:flex}
 .findSkeletons i,.findArt{
  position:relative;background:linear-gradient(148deg,#2d313a,#151820);overflow:hidden
 }

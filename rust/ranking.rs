@@ -58,3 +58,85 @@ pub extern "C" fn rank(votes: usize, candidates: usize) -> bool {
     }
     true
 }
+
+// Separate scratch space keeps a title index alive across ranking calls.
+// Layout in UTF-16 code units: scores, query, then length-prefixed titles.
+const SLOTS: usize = 1024;
+const MAX_QUERY: usize = 96;
+const SEARCH_LEN: usize = 20480;
+static mut SEARCH: [u16; SEARCH_LEN] = [0; SEARCH_LEN];
+
+#[no_mangle]
+pub extern "C" fn search_data() -> *mut u16 {
+    core::ptr::addr_of_mut!(SEARCH).cast()
+}
+
+fn near_prefix(word: &[u16], query: &[u16]) -> bool {
+    // At most one substitution, extra/missing character, or adjacent swap.
+    if query.len() < 4 || word.len() + 1 < query.len() {
+        return false;
+    }
+    let first = word.iter().zip(query).take_while(|(a, b)| a == b).count();
+    if first == query.len() {
+        return true;
+    }
+    let (a, b) = (&word[first..], &query[first..]);
+    if a.starts_with(&b[1..]) {
+        return true;
+    }
+    !a.is_empty() && (a[1..].starts_with(&b[1..])
+        || a[1..].starts_with(b)
+        || (a.len() >= 2 && b.len() >= 2 && a[0] == b[1] && a[1] == b[0]
+            && a[2..].starts_with(&b[2..])))
+}
+
+fn relevance(title: &[u16], query: &[u16]) -> u16 {
+    const SPACE: u16 = 32;
+    if title.starts_with(query) {
+        return if title.len() == query.len() { 6 } else { 5 };
+    }
+    let mut matched = false;
+    for (pos, window) in title.windows(query.len()).enumerate() {
+        if window == query {
+            if pos > 0 && title[pos-1] == SPACE {
+                return 4;
+            }
+            matched = true;
+        }
+    }
+    if matched {return 3;}
+    let mut score = 2;
+    for token in query.split(|&v| v == SPACE) {
+        let mut hit = 0;
+        for word in title.split(|&v| v == SPACE) {
+            if word.starts_with(token) {
+                hit = 2;
+                break;
+            }
+            if near_prefix(word, token) { hit = 1; }
+        }
+        if hit == 0 {return 0;}
+        score = score.min(hit);
+    }
+    score
+}
+
+#[no_mangle]
+pub extern "C" fn search(count: usize, length: usize) -> bool {
+    if count > SLOTS || length == 0 || length > MAX_QUERY {
+        return false;
+    }
+    // Same non-reentrant JS host contract as rank(). No memory allocation.
+    let data = unsafe {core::slice::from_raw_parts_mut(search_data(), SEARCH_LEN)};
+    let (scores, input) = data.split_at_mut(SLOTS);
+    let query = &input[..length];
+    let mut rest = &input[MAX_QUERY..];
+    for score in &mut scores[..count] {
+        let Some((&size, text)) = rest.split_first() else {return false;};
+        if size as usize > text.len() {return false;}
+        let (title, tail) = text.split_at(size as usize);
+        *score = relevance(title, query);
+        rest = tail;
+    }
+    true
+}

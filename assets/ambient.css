@@ -61,3 +61,7 @@
 .orbiting body:not(.still) .orbitPath,.orbiting body:not(.still) .orbitTime{will-change:transform}
 @keyframes orbitAppear{from{opacity:0}}
 .still #orbit,.still #orbit *{animation:none}
+@media(prefers-reduced-motion:reduce){
+  #orbit{animation:none}
+  .orbiting body:not(.still) .orbitPath,.orbiting body:not(.still) .orbitTime{will-change:auto}
+}

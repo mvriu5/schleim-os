@@ -27,6 +27,14 @@ Wähle unter **Einstellungen → SchleimOS → Meine Dienste** deine Anbieter. O
 
 [Handy als Fernbedienung](Anleitung.md#handy-als-fernbedienung) · [Bluetooth und Controller](Anleitung.md#bluetooth-und-eingabe) · [Bildschirm spiegeln](Anleitung.md#bildschirm-spiegeln) · [Weltraumszenen](Weltraum/Alle.mp4)
 
+## Schneller stöbern mit 4.0.1
+
+Auf der Startseite lädt SchleimOS die zweite Posterreihe im Hintergrund. Beim Scrollen haben die sichtbaren Titel Vorrang. Bleibst du stehen, bereitet die Mediathek bis zu zwei Reihen in deiner letzten Bewegungsrichtung vor. Im Datensparmodus entfällt das Vorladen.
+
+Beim Durchblättern wechselt die Auswahl sofort. Der Hintergrund bleibt stehen, bis das neue Bild bereit ist. Dann blendet die nächste Szene über die vorherige. Fehlt ein Szenenbild, springt das Poster ein.
+
+Die Suche zeigt zuerst passende Titel aus der Merkliste und den bereits geladenen Kategorien. Die Online-Ergebnisse folgen, sobald JustWatch antwortet. Wie schnell der Stick beim Scrollen neue Bilder zeichnet, zeigen die [Messungen am Gerät](Messung.md).
+
 ## Auf dem Stick installieren
 
 Getestet mit dem **Fire TV Stick der 3. Generation** unter Fire OS 7.7.1.8. SchleimOS ist eine Launcher-App. Fire OS bleibt für Systemfunktionen, Updates und geschützte Dialoge zuständig. Die optionale [automatische Rückkehr mit der Home-Taste](Anleitung.md#home-taste-und-einstellungen) benötigt eine eigene Freigabe.
@@ -52,6 +60,7 @@ npm test
 node flows.cjs
 node tests-v3.cjs
 node tests/settings.cjs
+node tests/performance.cjs
 ```
 
 Für den Android-Build erwartet [build.ps1](build.ps1) diese lokalen Werkzeuge. Lege die entpackten Verzeichnisse unter `.tools/` ab.
@@ -68,6 +77,7 @@ Installiere Rust mit rustup und führe dann diese Schritte aus.
 ```powershell
 rustup target add wasm32-unknown-unknown
 ./build.ps1
+./tests/java.ps1
 node rust/ranking.test.cjs
 node tests/packaged.cjs
 ```
@@ -78,7 +88,7 @@ Der erste Build erzeugt einen eigenen Schlüssel und eine signierte `SchleimOS.a
 
 - [assets/](assets/) enthält die TV-Oberfläche, die Handysteuerung und die lokalen Medien.
 - [src/](src/) verbindet die Oberfläche mit Fire OS, dem Katalog, den Streaming-Apps und dem Cache.
-- [rust/](rust/) enthält das lokale Ranking für Empfehlungen und die Vergleichstests für WebAssembly.
+- [rust/](rust/) enthält die lokale Titelsuche, das Ranking für Empfehlungen und die Vergleichstests für WebAssembly.
 - [tests/](tests/) prüft unter anderem die Navigation, den gepackten Build und die Sicherungslogik.
 
 ## Datenschutz

@@ -77,3 +77,45 @@ assert.equal(TitleRanking.backend,'js')
 assert.equal(TitleRanking.batch(items,votes),null)
 global.WebAssembly=old
 console.log('Equal scores, order, exclusion and fallback OK')
+const fallback=TitleRanking
+const labels=['Ein Traum','Die Sterne','Batman','München','Straße','Eine Tür','Rückkehr zur Erde',
+ 'Der Spion','Der letzte Planet','Sommer in Zürich','Der Mond','Küche','Dune','Inception','Die andere Welt',
+ 'Berlin','Mädchen','Eine Reise','Liebe','Star Wars','Böse','Кот','東京']
+const catalogue=Array.from({length:700},(_,i)=>({
+ id:String(i),title:labels[random(labels.length)]+' '+labels[random(labels.length)]+' '+String(i)
+}))
+catalogue.unshift(...labels.map(title=>({id:title,title})))
+const querySet=['Dune','Bamtan','Bätman','Batan','Battman','Batmen','Plan','Rückkehr Erde','Mädchen','Muenchen','Strasse','Tokyo','sta','star','星','кОТ']
+for(const query of querySet){
+ const expected=fallback.search(catalogue,query)
+ assert.deepEqual(engine.search(catalogue,query),expected,query)
+}
+assert.equal(engine.search(catalogue,'Dune')[0],catalogue[12])
+assert.equal(engine.lastSearch,'wasm')
+for(const query of ['Bamtan','Battman','Batmen','Batan','Batman']){
+ assert.ok(engine.search(catalogue,query).includes(catalogue[2]),query)
+}
+assert.equal(engine.search(catalogue,'strasse')[0].title,'Straße')
+assert.equal(engine.search(catalogue,'Muenchen')[0].title,'München')
+assert.equal(engine.search(catalogue,'кОТ')[0].title,'Кот')
+assert.equal(engine.lastSearch,'js')
+assert.equal(engine.search(catalogue,' 東京')[0].title,'東京')
+assert.equal(engine.search(catalogue,'').length,0)
+catalogue[0].title='Test für Änderung'
+assert.equal(engine.search(catalogue,'änderung')[0],catalogue[0])
+for(let i=0;i<200;i++){
+ const s=catalogue[random(catalogue.length)].title
+ const pos=random(s.length)
+ const q=s.slice(0,pos)+'z'+s.slice(pos+random(3))
+ assert.deepEqual(engine.search(catalogue,q),fallback.search(catalogue,q),q)
+}
+const queries=['batm','batman','Rückkehr Erde','die Sterne','Eine Reis','batmna','liebe','Erde','Dune','Straße','Mädchen','Sommer in Zürich']
+for(const size of [64,120,700]){
+ const pool=catalogue.slice(0,size)
+ const run=api=>{for(const q of queries)api.search(pool,q)}
+ const js=median(()=>run(fallback))/queries.length
+ const wasm=median(()=>run(engine))/queries.length
+ assert.equal(engine.lastSearch,'wasm')
+ console.log(size+' local titles, per query: JS '+js.toFixed(4)+' ms, Rust/Wasm '+wasm.toFixed(4)+' ms, '+(js/wasm).toFixed(2)+'x')
+}
+console.log('Equal search, ranking order, item identity and Unicode OK')

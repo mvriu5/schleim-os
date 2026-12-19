@@ -9,6 +9,8 @@ import java.net.URL;
 import java.security.MessageDigest;
 import java.util.*;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
@@ -18,11 +20,15 @@ import org.json.JSONObject;
 /** Private cache. All image and catalogue I/O runs on the request worker. */
 final class MediaCache {
     private static final int MIB=1024*1024;
+    private static final int POSTER_LIMIT=512*1024, IMAGE_LIMIT=2*MIB;
     private static final Pattern ART=Pattern.compile(
-        "https://images[.]justwatch[.]com/(poster|backdrop)/[0-9]+/(s166|s332|s640|s1440)/[^/?#\\\\]+[.](webp|jpe?g|png)");
+        "https://images[.]justwatch[.]com/(?:poster/[0-9]+/(?:s166|s332)|backdrop/[0-9]+/(?:s640|s1440))/"
+        +"[^/?#\\\\\\p{Cntrl}\\s]+[.](webp|jpe?g|png)");
     private static final char[] HEX="0123456789abcdef".toCharArray();
     private final Disk images, catalogs;
-    private final Object[] loads=new Object[256];
+    private final Map<String,FutureTask<Art>> loads=new HashMap<>();
+    private final int memoryLimit=(int)Math.max(MIB,Math.min(3*MIB,Runtime.getRuntime().maxMemory()/40));
+    private long reducedUntil;
     // Keep only compressed artwork. The byte limit includes images in both resolutions.
     private final LinkedHashMap<String,Art> recent=new LinkedHashMap<>(48,.75f,true);
     private int recentBytes;
@@ -49,30 +55,46 @@ final class MediaCache {
     private volatile boolean lite;
 
     MediaCache(File cacheDir){
-        images=new Disk(new File(cacheDir,"slime-art-v1"),25*MIB,true);
+        images=new Disk(new File(cacheDir,"slime-art-v1"),64*MIB,true);
         catalogs=new Disk(new File(cacheDir,"slime-lists-v1"),4*MIB,false);
-        for(int i=0;i<loads.length;i++)loads[i]=new Object();
+        // Warm the index before the first scroll. Never scan directories on the UI thread.
+        writes.execute(()->{catalogs.index();images.index();});
     }
     void setLite(boolean enabled){lite=enabled;}
+    void trimMemory(int level){
+        if(level<5)return;
+        synchronized(recent){
+            // RUNNING_CRITICAL (15) and BACKGROUND (40) or worse.
+            boolean critical=level==15||level>=40;
+            reducedUntil=System.nanoTime()+TimeUnit.SECONDS.toNanos(45);
+            trimRecent(critical?0:memoryLimit/3);
+            if(critical)writes.getQueue().clear();
+        }
+    }
     void clear(){
         synchronized(recent){
             recent.clear();recentBytes=0;
+            loads.clear();
             writes.getQueue().clear();
+            // Block new owners until no old file can be promoted into the new generation.
             images.clear();
         }
         catalogs.clear();
     }
+    private void trimRecent(int limit){
+        Iterator<Art> lru=recent.values().iterator();
+        while(recentBytes>limit||recent.size()>96){
+            recentBytes-=lru.next().bytes.length;
+            lru.remove();
+        }
+    }
     private void remember(String address,Art art,long version){
-        if(art.bytes.length>320*1024)return;
+        if(art.bytes.length>POSTER_LIMIT)return;
         synchronized(recent){
             if(images.generation!=version)return;
             Art old=recent.put(address,art);
             recentBytes+=art.bytes.length-(old==null?0:old.bytes.length);
-            Iterator<Art> lru=recent.values().iterator();
-            while(recentBytes>1536*1024||recent.size()>64){
-                recentBytes-=lru.next().bytes.length;
-                lru.remove();
-            }
+            trimRecent(System.nanoTime()<reducedUntil?memoryLimit/3:memoryLimit);
         }
     }
     String stats(){
@@ -80,7 +102,7 @@ final class MediaCache {
             return new JSONObject().put("requests",requests.get()).put("hits",hits.get())
                 .put("networkBytes",networkBytes.get()).put("catalogRequests",catalogRequests.get())
                 .put("catalogHits",catalogHits.get()).put("imageBytes",images.size())
-                .put("catalogBytes",catalogs.size()).toString();
+                .put("catalogBytes",catalogs.size()).put("imageBudget",images.budget).toString();
         }catch(Exception e){return "{}";}
     }
     // A hit changes recency but must not extend catalogue freshness.
@@ -88,20 +110,25 @@ final class MediaCache {
         String key=listKey(category,providers);
         if(key==null)return null;
         catalogRequests.incrementAndGet();
-        byte[] raw=catalogs.get(key,maxAgeMillis);
+        byte[] raw=catalogs.get(key,maxAgeMillis,2*MIB);
         if(raw==null)return null;
         catalogHits.incrementAndGet();
         return new String(raw,java.nio.charset.StandardCharsets.UTF_8);
     }
+    long catalogVersion(){return catalogs.generation;}
     void putCatalog(String category,String[] providers,String json){
+        putCatalog(category,providers,json,catalogVersion());
+    }
+    void putCatalog(String category,String[] providers,String json,long generation){
         String key=listKey(category,providers);
         if(key==null||json==null||!json.startsWith("[")||!json.endsWith("]")||json.length()>2*MIB)return;
         byte[] bytes=json.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        if(bytes.length<=2*MIB)catalogs.put(key,bytes,catalogs.generation);
+        if(bytes.length<=2*MIB)catalogs.put(key,bytes,generation);
     }
     private static String listKey(String category,String[] providers){
         if(category==null||!category.matches("popular|new|movies|shows"))return null;
         TreeSet<String> ids=new TreeSet<>();
+        if(providers!=null&&providers.length>64)return null;
         if(providers!=null)for(String id:providers){
             if(id==null||!id.matches("[a-z0-9]{2,12}"))return null;
             ids.add(id);
@@ -121,37 +148,69 @@ final class MediaCache {
         return new WebResourceResponse("text/plain","UTF-8",404,"Not Found",
             Collections.singletonMap("Cache-Control","no-store"),new ByteArrayInputStream(new byte[0]));
     }
+    private static String small(String address){
+        return address.replace("/s332/","/s166/").replace("/s1440/","/s640/");
+    }
     WebResourceResponse image(Uri u){
-        String address=u==null?"":u.toString();
-        if(address.length()>1024||!ART.matcher(address).matches())return failed();
+        String raw=u==null?"":u.toString();
+        if(raw.length()>1024||!ART.matcher(raw).matches())return failed();
         requests.incrementAndGet();
-        if(lite)address=address.replace("/s332/","/s166/").replace("/s1440/","/s640/");
-        long version=images.generation;
-        // Coalesce identical requests without holding the disk lock over the network.
-        synchronized(loads[address.hashCode()&(loads.length-1)]){
-            Art cached;
-            synchronized(recent){cached=recent.get(address);}
+        final String address=lite?small(raw):raw;
+        FutureTask<Art> task;
+        boolean owner;
+        synchronized(recent){
+            Art cached=recent.get(address);
             if(cached!=null){hits.incrementAndGet();return cached.response();}
-            String key=keyFor(address);
-            byte[] data=images.get(key,Long.MAX_VALUE);
-            String type=detect(data);
-            boolean fresh=type==null;
-            if(type!=null)hits.incrementAndGet();
-            else{
-                try{
-                    data=download(address);
-                    type=detect(data);
-                    if(type==null)return failed();
-                }catch(IOException|RuntimeException e){return failed();}
+            task=loads.get(address);
+            owner=task==null;
+            if(owner){
+                long version=images.generation;
+                task=new FutureTask<>(()->load(address,version));
+                loads.put(address,task);
             }
-            Art art=new Art(data,type);
-            remember(address,art,version);
-            if(fresh){
-                if(data.length<=128*1024)writes.execute(()->images.put(key,art.bytes,version));
-                else images.put(key,data,version);
-            }
-            return art.response();
         }
+        // No worker waits for another unrelated URL, including hash collisions.
+        try{
+            if(owner)task.run();
+            Art result=task.get();
+            if(result==null)return failed();
+            if(!owner)hits.incrementAndGet();
+            return result.response();
+        }catch(InterruptedException interrupted){
+            Thread.currentThread().interrupt();return failed();
+        }catch(ExecutionException unavailable){return failed();}
+        finally{
+            if(owner)synchronized(recent){loads.remove(address,task);}
+        }
+    }
+    private Art load(String address,long version){
+        String key=keyFor(address);
+        int limit=address.contains("/poster/")?POSTER_LIMIT:IMAGE_LIMIT;
+        // Artwork IDs are versioned. Reuse an existing file without revalidation.
+        byte[] data=images.get(key,Long.MAX_VALUE,limit);
+        String type=detect(data);
+        boolean fresh=type==null;
+        if(fresh){
+            try{data=download(address);type=detect(data);}
+            catch(IOException|RuntimeException unavailable){type=null;}
+            if(type==null){
+                // A data-saver copy may still be available when offline.
+                String fallback=small(address);
+                if(address.equals(fallback))return null;
+                data=images.get(keyFor(fallback),Long.MAX_VALUE,limit);
+                type=detect(data);
+                if(type==null)return null;
+                hits.incrementAndGet();
+                return new Art(data,type);
+            }
+        }else hits.incrementAndGet();
+        Art art=new Art(data,type);
+        remember(address,art,version);
+        if(fresh){
+            if(data.length<=128*1024)writes.execute(()->images.put(key,art.bytes,version));
+            else images.put(key,data,version);
+        }
+        return art;
     }
     private byte[] download(String address)throws IOException{
         HttpURLConnection conn=(HttpURLConnection)new URL(address).openConnection();
@@ -161,7 +220,7 @@ final class MediaCache {
         conn.setUseCaches(false);
         conn.setRequestProperty("Accept","image/webp,image/jpeg,image/png");
         conn.setRequestProperty("Accept-Encoding","identity");
-        int limit=address.contains("/poster/")?512*1024:2*MIB;
+        int limit=address.contains("/poster/")?POSTER_LIMIT:IMAGE_LIMIT;
         boolean complete=false;
         try{
             if(conn.getResponseCode()!=200)return null;
@@ -203,57 +262,101 @@ final class MediaCache {
 
     private static final class Disk {
         private final File dir;
-        private final int budget;
-        private final boolean touch;
-        private final LinkedHashMap<File,Long> sizes=new LinkedHashMap<>(32,.75f,true);
-        private boolean indexed;
-        private long bytes;
+        private final int maximum, maxEntries;
+        private final boolean artwork;
+        private volatile int budget;
+        private static final class Entry {
+            final int length;
+            final long modified;
+            Entry(int length,long modified){this.length=length;this.modified=modified;}
+        }
+        private final LinkedHashMap<File,Entry> sizes=new LinkedHashMap<>(32,.75f,true);
+        private boolean indexed, spaceKnown;
+        private volatile long bytes;
+        private long checkAt, written;
         private volatile long generation;
-        Disk(File dir,int budget,boolean touch){this.dir=dir;this.budget=budget;this.touch=touch;}
-        private void index(){
+        Disk(File dir,int maximum,boolean artwork){
+            this.dir=dir;
+            this.maximum=maximum;
+            this.budget=maximum;
+            this.artwork=artwork;
+            this.maxEntries=artwork?2048:96;
+        }
+        private synchronized void index(){
             if(indexed)return;
             indexed=true;
             File[] files=dir.listFiles();
             if(files==null)return;
-            final Map<File,Long> times=new HashMap<>();
-            for(File f:files)times.put(f,f.lastModified());
-            Arrays.sort(files,Comparator.comparingLong(times::get));
+            final Map<File,Entry> metadata=new HashMap<>();
             for(File f:files){
                 if(f.getName().endsWith(".tmp")){f.delete();continue;}
-                if(!f.isFile()||f.getName().length()!=64)continue;
+                if(f.getName().length()!=64||!f.isFile())continue;
                 long length=f.length();
-                sizes.put(f,length);bytes+=length;
+                if(length<=0||length>IMAGE_LIMIT){f.delete();continue;}
+                metadata.put(f,new Entry((int)length,f.lastModified()));
+                bytes+=length;
             }
+            List<File> ordered=new ArrayList<>(metadata.keySet());
+            ordered.sort(Comparator.comparingLong(f->metadata.get(f).modified));
+            for(File f:ordered)sizes.put(f,metadata.get(f));
+            updateBudget();
+        }
+        long size(){return bytes;}
+        // Keep 128 MiB of headroom and use at most half the space above it.
+        // Recheck on writes, never on a hot hit. Keep the much smaller offline
+        // catalogue available unless the volume is critically low.
+        private void updateBudget(){
+            long now=System.nanoTime();
+            if(checkAt!=0&&now<checkAt&&written<4*MIB)return;
+            long free=dir.getUsableSpace();
+            spaceKnown=free>0;
+            if(spaceKnown){
+                long room=artwork?(free+bytes-128L*MIB)/2:free+bytes-32L*MIB;
+                budget=(int)Math.max(0,Math.min(maximum,room));
+            }
+            written=0;
+            checkAt=now+TimeUnit.SECONDS.toNanos(30);
             trim();
         }
-        synchronized long size(){return bytes;}
         private void trim(){
-            Iterator<Map.Entry<File,Long>> old=sizes.entrySet().iterator();
-            while(bytes>budget&&old.hasNext()){
-                Map.Entry<File,Long> entry=old.next();
+            Iterator<Map.Entry<File,Entry>> old=sizes.entrySet().iterator();
+            while((bytes>budget||sizes.size()>maxEntries)&&old.hasNext()){
+                Map.Entry<File,Entry> entry=old.next();
                 if(entry.getKey().delete()||!entry.getKey().exists()){
-                    bytes-=entry.getValue();
+                    bytes-=entry.getValue().length;
                     old.remove();
                 }
             }
         }
-        synchronized byte[] get(String key,long maxAgeMillis){
-            index();
+        byte[] get(String key,long maxAgeMillis,int limit){
             File f=new File(dir,key);
-            Long len=sizes.get(f);
-            if(len==null||len<=0||len>2*MIB)return null;
-            long now=System.currentTimeMillis(), age=now-f.lastModified();
-            if(age<0||age>maxAgeMillis)return null;
-            try(DataInputStream in=new DataInputStream(new FileInputStream(f))){
-                byte[] data=new byte[len.intValue()];
+            Entry entry;
+            DataInputStream opened;
+            synchronized(this){
+                index();
+                entry=sizes.get(f);
+                if(entry==null||entry.length>limit)return null;
+                if(!artwork){
+                    long age=System.currentTimeMillis()-entry.modified;
+                    if(age<0||age>maxAgeMillis)return null;
+                }
+                // Open before releasing the lock so atomic replacements cannot
+                // pair an old length with a newer version of the same file.
+                try{opened=new DataInputStream(new FileInputStream(f));}
+                catch(IOException missing){sizes.remove(f);bytes-=entry.length;return null;}
+            }
+            try(DataInputStream in=opened){
+                byte[] data=new byte[entry.length];
                 in.readFully(data);
-                if(touch&&age>60000)f.setLastModified(now);
+                if(in.read()!=-1)return null;
                 return data;
-            }catch(IOException missing){sizes.remove(f);bytes-=len;return null;}
+            }catch(IOException missing){return null;}
         }
         synchronized void put(String key,byte[] data,long version){
             if(generation!=version||(!dir.isDirectory()&&!dir.mkdirs()))return;
             index();
+            updateBudget();
+            if(!spaceKnown||data.length>budget)return;
             File temp=null;
             try{
                 temp=File.createTempFile("new",".tmp",dir);
@@ -261,8 +364,9 @@ final class MediaCache {
                 File dest=new File(dir,key);
                 if(!temp.renameTo(dest))return;
                 temp=null;
-                Long prior=sizes.put(dest,(long)data.length);
-                bytes+=data.length-(prior==null?0:prior);
+                Entry prior=sizes.put(dest,new Entry(data.length,System.currentTimeMillis()));
+                bytes+=data.length-(prior==null?0:prior.length);
+                written+=data.length;
                 trim();
             }catch(IOException ignored){/* Continue uncached if there is no disk space. */}
             finally{if(temp!=null)temp.delete();}
@@ -270,8 +374,11 @@ final class MediaCache {
         synchronized void clear(){
             generation++;
             index();
-            for(File f:sizes.keySet())f.delete();
-            sizes.clear();bytes=0;indexed=false;
+            int previous=budget;
+            budget=0;
+            trim();
+            budget=previous;
+            checkAt=0;
         }
     }
 }

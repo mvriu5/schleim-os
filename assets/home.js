@@ -26,6 +26,7 @@ const delays=[0,2,5,10,15]
 let panel='main'
 const previewNames={scenes:'Szenen',trailer:'Trailer',off:'Aus',still:'Kamerafahrt'}
 function preferences(){
+ if(config.lite&&!window.configLite)SearchUI.releaseRow()
  window.configLite=config.lite
  document.body.classList.toggle('highContrast',config.contrast)
  document.body.classList.toggle('still',!config.motion)
@@ -38,6 +39,7 @@ function refresh(){
  const old=visible[pos]
  all=tv?JSON.parse(tv.apps()):demo.map((name,i)=>({name,id:name,color:colors[i]}))
  Library.appList(all.map(a=>a.id))
+ if(titles.length)Spotlight.update()
  function rank(a){
   const n=config.order.indexOf(a.id)
   if(n>=0)return n
@@ -60,7 +62,7 @@ async function refreshHome(){
   titles=results
   if(!titles.length)throw Error()
   if(same){Spotlight.update();resumeCinema()}
-  else Spotlight.show(titles)
+  else {Spotlight.show(titles);SearchUI.warmHome(titles)}
   Spotlight.focus(nav<0?hero:-1)
  }catch(e){
   if(id!==requestNo)return
@@ -327,10 +329,21 @@ function phoneSearch(q){
  if(!SearchUI.active||Details.active||QuickMenu.active)resetViews()
  SearchUI.setText(q)
 }
+let lastArrowTime=-Infinity,navIdle
+function navigationActivity(){
+ const now=performance.now()
+ if(now-lastArrowTime<160||navIdle){
+  if(!navIdle)document.body.classList.add('fastNav')
+  clearTimeout(navIdle)
+  navIdle=setTimeout(()=>{navIdle=null;document.body.classList.remove('fastNav')},200)
+ }
+ lastArrowTime=now
+}
 function key(k,nativeSound=false){
  if(!$('#intro').classList.contains('skip'))$('#intro').className='skip'
  if(Ambient.activity())return
  if(k===66)k=23
+ if(k>=19&&k<=22)navigationActivity()
  if(!nativeSound&&config.clicks&&tv&&tv.click)tv.click(k===23)
  if(Safety.active){Safety.key(k);return}
  if(Pairing.active){Pairing.key(k);return}
@@ -349,7 +362,7 @@ function key(k,nativeSound=false){
  }
  if(Details.active){Details.key(k);return}
  if(SearchUI.active){SearchUI.key(k);return}
- if(Shelf.active){Shelf.key(k);return}
+ if(Shelf.active){Shelf.key(k,nativeSound);return}
  if(edit){settingKey(k);return}
  if(k===82){settings(true);return}
  if(k===4){

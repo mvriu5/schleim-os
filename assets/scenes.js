@@ -22,6 +22,39 @@
     } catch (_) {}
   }
   window.nextScene()
+  // Observe only top-level view changes, not individual tiles or focus moves.
+  // No layout reads: the TV can coalesce style work during key repeats.
+  const root=document.documentElement, body=document.body
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+  const clients=[]
+  const shown=id=>{
+    const node=document.getElementById(id)
+    return !!node && !node.hidden
+  }
+  const motion=window.SceneMotion={
+    reduced,
+    blocked:()=>document.hidden||reduced.matches||root.matches('.orbiting,.tvPaused')||
+      body.matches('.fastNav,.still,.open,.inSystem,.tvSettingsOpen')||
+      shown('quickMenu')||shown('pairTV')||shown('safetyTV'),
+    covered:()=>body.matches('.searching,.shelving')||shown('titleDetail'),
+    watch(fn){clients.push(fn)}
+  }
+  function sync(){for(const fn of clients)fn()}
+  const observer=new MutationObserver(sync)
+  observer.observe(root,{attributes:true,attributeFilter:['class']})
+  observer.observe(body,{attributes:true,attributeFilter:['class'],childList:true})
+  function attach(){
+    for(const id of ['titleDetail','quickMenu','finder','shelf']){
+      const el=document.getElementById(id)
+      if(el)observer.observe(el,{attributes:true,attributeFilter:id==='finder'?['hidden','class']:['hidden']})
+    }
+    sync()
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',attach,{once:true})
+  else setTimeout(attach,0)
+  document.addEventListener('visibilitychange',sync)
+  if(reduced.addEventListener)reduced.addEventListener('change',sync)
+  else reduced.addListener(sync)
   const style = document.createElement('style')
   style.textContent = `
     #starlight{position:absolute;top:0;left:0;pointer-events:none;overflow:hidden;width:100%;height:33vh}
@@ -29,8 +62,7 @@
     #starlight .trail{width:7vw;height:1.5px;border-radius:100%;background:linear-gradient(90deg,white,transparent);box-shadow:none;opacity:0}
     @keyframes glint{0%,100%{opacity:.15;transform:scale(.6)}50%{opacity:.98;transform:scale(1.12)}}
     @keyframes meteor{0%{opacity:0;transform:translate(0,0) rotate(-23deg)}22%{opacity:.9}100%{opacity:0;transform:translate(-23vw,9.76vw) rotate(-23deg)}}
-    body.still #starlight,body.searching #starlight,body.open #starlight,body.shelving #starlight,
-    body:has(#titleDetail:not([hidden])) #starlight{display:none}
+    #starlight[hidden]{display:none}
     #starlight .glow{animation:glint 1.65s ease-in-out}
     #starlight .shoot{animation:meteor 1.16s linear}
   `
@@ -50,10 +82,26 @@
   sky.insertAdjacentElement('afterend',stars)
   // Quiet intervals keep the compositor idle between brief sky events.
   stars.addEventListener('animationend',e=>e.target.classList.remove('glow','shoot'))
-  let step=0
-  setInterval(()=>{
-    if(document.hidden||window.configLite||document.documentElement.classList.contains('orbiting')||!stars.offsetWidth)return
+  let step=0,timer,wasPaused
+  function twinkle(){
+    timer=null
+    if(stars.hidden||window.configLite)return
     if(++step%3===0)trail.classList.add('shoot')
     else stars.children[Math.floor(Math.random()*8)].classList.add('glow')
-  },8000)
+    timer=setTimeout(twinkle,8000)
+  }
+  motion.watch(()=>{
+    const hidden=motion.covered()||body.matches('.still,.open,.tvSettingsOpen,.inSystem')||
+      root.matches('.orbiting,.tvPaused')
+    if(stars.hidden!==hidden)stars.hidden=hidden
+    const paused=hidden||motion.blocked()||!!window.configLite
+    if(paused===wasPaused)return
+    wasPaused=paused
+    if(paused){
+      clearTimeout(timer)
+      timer=null
+      const running=stars.querySelector('.glow,.shoot')
+      if(running)running.classList.remove('glow','shoot')
+    }else if(!timer)timer=setTimeout(twinkle,8000)
+  })
 })()

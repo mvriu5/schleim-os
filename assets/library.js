@@ -6,26 +6,30 @@
  const native=window.Stick
  const store={services:[],watch:[],scores:{},seen:[]}
  try{Object.assign(store,JSON.parse(native&&native.readLibrary?native.readLibrary():localStorage.media||'{}'))}catch(e){}
- let changed=false,serial=0
+ let changed=false,serial=0,localPool=null
  const pending=new Map(),cache=new Map()
  const installed=new Set()
  const key=item=>item.id||[item.type,item.title,item.year].join('|')
+ const savedIds=new Set(store.watch.map(key)),seenIds=new Set(store.seen)
+ let rankedOffers=new WeakMap(),names=new WeakMap()
+ function invalidateOffers(){rankedOffers=new WeakMap();names=new WeakMap()}
  function persist(){
   const data=JSON.stringify(store)
   if(native&&native.saveLibrary)native.saveLibrary(data)
   else localStorage.media=data
   changed=true
  }
- const saved=item=>store.watch.some(value=>key(value)===key(item))
+ const saved=item=>savedIds.has(key(item))
  function toggle(item){
-  if(saved(item))store.watch=store.watch.filter(value=>key(value)!==key(item))
-  else {store.watch.unshift(item);window.Mascot?.react('saved')}
+  localPool=null
+  if(savedIds.delete(key(item)))store.watch=store.watch.filter(value=>key(value)!==key(item))
+  else {savedIds.add(key(item));store.watch.unshift(item);window.Mascot?.react('saved')}
   persist()
  }
- const seen=item=>store.seen.includes(key(item))
+ const seen=item=>seenIds.has(key(item))
  function toggleSeen(item){
-  if(seen(item))store.seen=store.seen.filter(value=>value!==key(item))
-  else {store.seen.push(key(item));window.Mascot?.react('seen')}
+  if(seenIds.delete(key(item)))store.seen=store.seen.filter(value=>value!==key(item))
+  else {seenIds.add(key(item));store.seen.push(key(item));window.Mascot?.react('seen')}
   persist()
  }
  function posterBadge(parent,item){
@@ -48,21 +52,25 @@
  }
  function setProviders(ids){
   store.services=providers.filter(p=>ids.includes(p.id)).map(p=>p.id)
-  cache.clear()
+  cache.clear();localPool=null;invalidateOffers()
   persist()
  }
  function offers(item){
+  if(rankedOffers.has(item))return rankedOffers.get(item)
   const ranked=(item.offers||[]).map(o=>Object.assign({},o,{installed:o.appId?installed.has(o.appId):!!o.installed}))
   const cost=o=>o.kind==='Leihen'?3:o.kind==='Kaufen'?4:0
   const rank=o=>(o.installed?0:30)+(store.services.includes(o.provider)?0:6)+cost(o)+(o.url?0:1)
-  return ranked.sort((a,b)=>rank(a)-rank(b))
+  ranked.sort((a,b)=>rank(a)-rank(b))
+  rankedOffers.set(item,ranked)
+  return ranked
  }
  function serviceName(o){
   return (o.name||'').replace(/^Amazon Prime Video Free with Ads$/i,'Prime Video Free')
    .replace(/^Amazon Prime Video/i,'Prime Video').replace(/ Amazon Channel$/i,' via Prime')
  }
  function serviceNames(item){
-  return Array.from(new Set(offers(item).map(serviceName).filter(Boolean)))
+  if(!names.has(item))names.set(item,Array.from(new Set(offers(item).map(serviceName).filter(Boolean))))
+  return names.get(item)
  }
  function launch(item,o){
   if(!o||!o.installed)return
@@ -78,14 +86,37 @@
  function trailer(item){
   if(native&&native.trailer)native.trailer(item.imdbId||'',item.type==='Serie',item.trailer||'',item.title+' '+(item.year||''))
  }
- function result(id,json){
+ function localSearch(query){
+  if(!window.TitleRanking?.search)return []
+  if(!localPool){
+   const unique=new Map()
+   for(const entry of cache.values())if(entry.data)for(const item of entry.data)unique.set(key(item),item)
+   for(const item of store.watch)if(!unique.has(key(item)))unique.set(key(item),item)
+   localPool=Array.from(unique.values())
+  }
+  return TitleRanking.search(localPool,query,5)
+ }
+ function result(id,json,provisional=false){
   const request=pending.get(id)
   if(!request)return
-  clearTimeout(request.timer)
-  pending.delete(id)
+  if(!provisional){clearTimeout(request.timer);pending.delete(id)}
   let data
   try{data=JSON.parse(json)}catch(e){}
-  if(!Array.isArray(data)){cache.delete(request.name);request.reject(new Error('Katalog nicht erreichbar'));return}
+  const active=cache.get(request.name)===request
+  if(!Array.isArray(data)){
+   if(provisional)return
+   if(request.data){request.time=Date.now()-540000;return}
+   if(active)cache.delete(request.name)
+   request.reject(new Error('Katalog nicht erreichbar'));return
+  }
+  // Resolve immediately with a saved catalogue. Fresh data is used on the
+  // next visit, so a late reply never replaces a title under the cursor.
+  if(active){
+   request.data=data
+   request.promise=Promise.resolve(data)
+   request.time=Date.now()
+   localPool=null
+  }
   request.resolve(data)
  }
  function fetchCategory(tab){
@@ -93,13 +124,12 @@
   const entry=cache.get(name)
   if(entry&&Date.now()-entry.time<600000)return entry.promise
   if(!native||!native.browse)return Promise.resolve([])
-  const id=++serial
-  const promise=new Promise((resolve,reject)=>{
-   const timer=setTimeout(()=>result(id,'{}'),15000)
-   pending.set(id,{name,resolve,reject,timer})
-   try{native.browse(tab,JSON.stringify(store.services),id)}catch(e){result(id,'{}')}
-  })
-  cache.set(name,{time:Date.now(),promise})
+  const id=++serial,request={name,time:Date.now()}
+  const promise=request.promise=new Promise((resolve,reject)=>Object.assign(request,{resolve,reject}))
+  request.timer=setTimeout(()=>result(id,'{}'),15000)
+  pending.set(id,request)
+  cache.set(name,request)
+  try{native.browse(tab,JSON.stringify(store.services),id)}catch(e){result(id,'{}')}
   return promise
  }
  // Ratings never leave the device. Match genres, medium and vintage with both
@@ -159,42 +189,107 @@
   if(window.refreshHome)refreshHome()
  }
  function ambientReady(){return !!window.Ambient}
- // One reusable frame per view. Reuse the same image URL as the full detail
- // view so opening a previewed film can hit the WebView image cache.
+ // Keep the outgoing shot opaque until the new shot covers it. Changing focus
+ // cancels speculative work, never the blend already visible on the screen.
+ const reduced=matchMedia('(prefers-reduced-motion: reduce)')
  function preview(root){
   const frame=document.createElement('div')
   frame.className='filmPreview'
   frame.setAttribute('aria-hidden','true')
   root.prepend(frame)
-  let url='',timer,pending
-  return item=>{
-   const next=item&&/^https:\/\/images\.justwatch\.com\/backdrop\//.test(item.backdrop)?item.backdrop:''
-   if(next===url){if(next)Cinema.select(item,frame);return}
-   Cinema.select(null,frame)
-   url=next
+  let timer,pending,desired,displayed,blend,queued
+  function freeze(){
+   Cinema.hold(frame)
+   desired=queued=null
    clearTimeout(timer)
    if(pending){
     pending.onload=pending.onerror=null
     pending.removeAttribute('src')
     pending=null
    }
-   frame.textContent=''
-   if(!next)return
-   timer=setTimeout(()=>{
-    const img=pending=new Image()
-    img.alt='';img.decoding='async';img.fetchPriority='low'
-    img.onload=()=>{
-     if(img!==pending)return
-     pending=null
-     frame.appendChild(img)
-     Cinema.select(item,frame)
-    }
-    img.onerror=()=>{if(img===pending)pending=null}
-    img.src=next
-   },340)
   }
+  function clear(){
+   freeze()
+   if(blend){blend.onfinish=null;blend.cancel();blend=null}
+   Cinema.select(null,frame)
+   frame.textContent=''
+   displayed=null
+  }
+  function present(shot){
+   if(shot!==desired)return
+   if(blend){queued=shot;return}
+   const layer=shot.img||document.createElement('div')
+   if(!shot.img)layer.className='noArtwork'
+   frame.appendChild(layer)
+   const previous=displayed
+   displayed=shot
+   shot.layer=layer
+   function finish(){
+    if(displayed!==shot)return
+    blend=null
+    Cinema.select(null,frame)
+    if(previous)previous.layer.remove()
+    if(queued){
+     const next=queued
+     queued=null
+     present(next)
+    }else if(desired===shot&&shot.img)Cinema.select(shot.item,frame)
+   }
+   if(!layer.animate||reduced.matches||document.body.classList.contains('still'))return finish()
+   // Only the incoming layer fades. Two opposing opacity ramps would expose
+   // the background halfway through. No per-frame work on the JS thread.
+   blend=layer.animate([{opacity:0},{opacity:1}],{
+    duration:previous?580:440,easing:'cubic-bezier(.36,0,.24,1)'
+   })
+   blend.onfinish=finish
+  }
+  function load(shot,url,backup){
+   if(shot!==desired)return
+   if(!url)return present(shot)
+   const img=pending=new Image()
+   img.alt='';img.decoding='async';img.fetchPriority='low'
+   img.referrerPolicy='no-referrer'
+   function done(ok){
+    if(pending!==img||desired!==shot)return
+    pending=img.onload=img.onerror=null
+    if(!ok)return load(shot,backup)
+    shot.img=img
+    present(shot)
+   }
+   img.onerror=()=>done(false)
+   img.onload=()=>{
+    if(!img.decode)return done(true)
+    img.decode().then(()=>done(true),()=>done(img.naturalWidth>0))
+   }
+   img.src=url
+  }
+  function select(item,delay=165){
+   // An explicit null closes the view. Empty categories fade to neutral.
+   if(item===null)return clear()
+   const art=/^https:\/\/images\.justwatch\.com\/backdrop\//.test(item?.backdrop)?item.backdrop:''
+   const poster=/^https:\/\/images\.justwatch\.com\/poster\//.test(item?.poster)?item.poster:''
+   const url=art||poster
+   if(desired?.url!==url){
+    freeze()
+    if(displayed?.url!==url){
+     const shot=desired={url,item}
+     timer=setTimeout(()=>load(shot,url,art&&poster),delay)
+     return
+    }
+    desired=displayed
+   }
+   desired.item=item
+   if(!blend&&displayed===desired&&displayed.img)Cinema.select(item,frame)
+  }
+  select.freeze=freeze
+  return select
  }
- function appList(ids){installed.clear();ids.forEach(id=>installed.add(id))}
+ function appList(ids){installed.clear();ids.forEach(id=>installed.add(id));invalidateOffers()}
+ function trim(){
+  cache.clear();localPool=null;invalidateOffers()
+  window.SearchUI?.trim?.()
+  window.Details?.trim?.()
+ }
  window.Library={providers,selected:()=>store.services.slice(),setProviders,saved,toggle,rating,rate,launch,quick,trailer,offers,
-   seen,toggleSeen,posterBadge,similar,list,result,onDetailsClosed,appList,preview,serviceName,serviceNames,trim:()=>cache.clear()}
+   seen,toggleSeen,posterBadge,similar,list,result,onDetailsClosed,appList,preview,serviceName,serviceNames,trim,localSearch}
 })()

@@ -51,18 +51,40 @@
     </svg>`
   nook.appendChild(buddy)
 
-  const root = document.documentElement
-  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
+  const gate = window.SceneMotion
   const gaze = {19:[0,-6],20:[0,6],21:[-7,0],22:[7,0]}
   const duration = {move:440,click:460,saved:1120,seen:920,five:1580}
-  let enabled = true, timer, celebrating = false
+  let enabled = true, timer, celebrating = false, remaining=0, deadline=0
 
   function reset(){
     clearTimeout(timer)
     timer = null
+    remaining = 0
+    buddy.classList.remove('slimePaused')
     if (buddy.parentNode !== nook) nook.appendChild(buddy)
     buddy.removeAttribute('data-act')
     celebrating = false
+  }
+  function sync(){
+    if(!remaining)return
+    if(document.hidden||document.documentElement.matches('.orbiting,.tvPaused')||
+      gate.reduced.matches||document.body.classList.contains('still'))return reset()
+    // A celebration floats above the detail view. Ordinary gestures belong
+    // to the header and should never replay after that screen has gone.
+    if(buddy.parentNode===nook&&gate.covered())return reset()
+    if(gate.blocked()){
+      if(timer){
+        clearTimeout(timer)
+        timer=null
+        remaining=deadline-performance.now()
+        if(remaining<=0)return reset()
+      }
+      buddy.classList.add('slimePaused')
+    }else if(!timer){
+      buddy.classList.remove('slimePaused')
+      deadline=performance.now()+remaining
+      timer=setTimeout(reset,remaining)
+    }
   }
   function enable(value){
     enabled = !!value
@@ -71,13 +93,11 @@
     if (!enabled && nook.isConnected) nook.replaceWith(mark)
   }
   function react(act, key){
-    if (!enabled || document.hidden || reduced.matches || document.body.classList.contains('still') ||
-      root.classList.contains('orbiting') || !Object.prototype.hasOwnProperty.call(duration,act)) return
+    if (!enabled || !Object.prototype.hasOwnProperty.call(duration,act)) return
     const special = act === 'five' || act === 'saved' || act === 'seen'
     // A held arrow should never restart a gesture or interrupt the dance.
-    if (!special && (celebrating || (act === 'move' && timer))) return
-    const covered = document.body.matches('.searching,.shelving,.open') ||
-      (window.Details && window.Details.active)
+    if (!special && (celebrating || (act === 'move' && remaining) || gate.blocked())) return
+    const covered = gate.covered()
     if (covered && !special) return
     reset()
     celebrating = special
@@ -87,8 +107,9 @@
       buddy.style.setProperty('--look', 'translate(' + x + 'px,' + y + 'px)')
     }
     buddy.dataset.act = act
-    timer = setTimeout(reset, duration[act])
+    remaining=duration[act]
+    sync()
   }
-  document.addEventListener('visibilitychange', reset)
+  gate.watch(sync)
   window.Mascot = {enable,react}
 })()

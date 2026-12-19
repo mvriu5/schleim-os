@@ -153,6 +153,8 @@ async function run(browser) {
   await press(23)
   await hidden('#finder .findCard .seenBadge')
   assert.deepEqual(await state(),{seen:false,saved:true,otherSeen:false})
+  // The local hit is usable before the debounced network search fires.
+  await page.waitForFunction(()=>bridgeCalls.queries.length>0 && !document.querySelector('#finder').classList.contains('finding'))
   assert.deepEqual(await page.evaluate(()=>bridgeCalls.queries),['Orbit'])
   assert.deepEqual(await page.evaluate(()=>bridgeCalls.playback),[])
   await press(4)

@@ -9,6 +9,8 @@ import java.net.URL;
 import java.util.LinkedHashMap;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Locale;
+import java.util.concurrent.Executor;
 import java.util.regex.Pattern;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -54,12 +56,50 @@ final class Catalog {
         return request(query,new JSONObject());
     }
 
-    static String search(String term) throws Exception {
+    static String provider(String name) {
+        String n=name.toLowerCase(Locale.ROOT);
+        if(n.startsWith("netflix")) return "com.netflix.ninja";
+        if(n.contains("prime video")||n.equals("amazon video")||n.endsWith("amazon channel")) return "com.amazon.firebat";
+        if(n.startsWith("disney")) return "com.disney.disneyplus";
+        if(n.startsWith("ard")) return "de.swr.ard.avp.mobile.android.amazon";
+        if(n.startsWith("zdf")) return "com.zdf.android.mediathek";
+        if(n.equals("wow")) return "de.sky.online";
+        if(n.equals("hbo max")||n.equals("max")) return "com.hbo.hbonow";
+        if(n.startsWith("paramount+")) return "com.cbs.ca";
+        if(n.equals("youtube")) return "com.amazon.firetv.youtube";
+        if(n.startsWith("apple tv")) return "com.apple.atve.amazon.appletv";
+        if(n.equals("joyn")) return "de.prosiebensat1digital.seventv";
+        if(n.startsWith("plex")) return "com.plexapp.android";
+        if(n.startsWith("pluto tv")) return "tv.pluto.android";
+        if(n.startsWith("rtl+"))return "de.rtli.tvnow";
+        if(n.startsWith("crunchyroll"))return "com.crunchyroll.crunchyroid";
+        if(n.startsWith("mubi"))return "com.mubi";
+        if(n.startsWith("magentatv"))return "de.telekom.magentatv.firetv";
+        return "";
+    }
+
+    // Cancellation is per query. Never run HttpURLConnection.disconnect on
+    // the UI or WebView bridge thread: Android may wait for an in-flight read.
+    static final class Search {
+        private volatile boolean cancelled;
+        private volatile HttpURLConnection connection;
+        void cancel(Executor cleanup){
+            cancelled=true;
+            HttpURLConnection active=connection;
+            if(active!=null)cleanup.execute(active::disconnect);
+        }
+        void check() throws IOException {
+            if(cancelled)throw new IOException("Cancelled");
+        }
+    }
+
+    static String search(String term, Search job) throws Exception {
+        job.check();
         term=term.trim();
         if(term.isEmpty()) return browse(null,"popular");
         if(term.length()>128) return "[]";
         return request("query Search($q:String!){popularTitles(country:DE,first:"+BATCH+",filter:{searchQuery:$q}"+FIELDS,
-            new JSONObject().put("q",term));
+            new JSONObject().put("q",term),job);
     }
 
     // Called only for an explicit trailer request. Never open external URLs from metadata.
@@ -105,6 +145,10 @@ final class Catalog {
     }
 
     private static String request(String query,JSONObject variables) throws Exception {
+        return request(query,variables,null);
+    }
+
+    private static String request(String query,JSONObject variables,Search job) throws Exception {
         byte[] body=new JSONObject().put("query",query)
             .put("variables",variables).toString().getBytes("UTF-8");
         HttpURLConnection conn=(HttpURLConnection)new URL("https://apis.justwatch.com/graphql").openConnection();
@@ -120,17 +164,23 @@ final class Catalog {
         ByteArrayOutputStream result=new ByteArrayOutputStream(65536);
         boolean complete=false;
         try {
+            if(job!=null){job.connection=conn;job.check();}
             try(OutputStream out=conn.getOutputStream()){out.write(body);}
             if(conn.getResponseCode()!=200) throw new IOException("Katalog HTTP "+conn.getResponseCode());
             try(InputStream in=conn.getInputStream()){
                 byte[] buffer=new byte[8192];
                 for(int n;(n=in.read(buffer))!=-1;){
+                    if(job!=null)job.check();
                     if(result.size()+n>1500000) throw new IOException("Katalogantwort zu groß");
                     result.write(buffer,0,n);
                 }
                 complete=true;
             }
-        } finally {if(!complete)conn.disconnect();}
+        } finally {
+            if(job!=null)job.connection=null;
+            if(!complete)conn.disconnect();
+        }
+        if(job!=null)job.check();
         return parseRows(result.toString("UTF-8"));
     }
 
@@ -225,7 +275,7 @@ final class Catalog {
             }
             // Netflix sometimes lists several seasons. Prefer the earliest title identifier.
             if(previous!=null&&!previous.getString("url").isEmpty()&&previous.getString("url").compareTo(url)<=0)continue;
-            unique.put(key,new JSONObject().put("name",name).put("url",url).put("kind",kind).put("provider",provider));
+            unique.put(key,new JSONObject().put("name",name).put("url",url).put("kind",kind).put("provider",provider).put("appId",provider(name)));
         }
         JSONArray result=new JSONArray();
         for(String kind:KINDS)

@@ -11,7 +11,7 @@
 }
 .sp-art img,.sp-card img{
   position:absolute;top:0;left:0;width:100%;height:100%;object-fit:cover;
-  opacity:0;transition:opacity .32s ease
+  opacity:0;transition:opacity .12s ease
 }
 .sp-loaded img{opacity:1}
 .sp-art img{filter:saturate(.72)}
@@ -53,6 +53,7 @@
   margin-top:1.05vw;max-width:42.7vw;-webkit-line-clamp:3;
   color:#e4e9f2;font-size:1.46vw;line-height:1.33;font-weight:400;letter-spacing:-.009em
 }
+.sp-blurb[hidden]{display:none}
 .sp-actions{margin-top:1.73vw}
 #spotlight .sp-action{
   position:static;justify-content:center;margin-right:1.05vw;padding:0 1.65vw;
@@ -86,5 +87,5 @@
   position:absolute;top:.82vw;right:.82vw;border-radius:50%;width:2.34vw;height:2.34vw;
   background:#03091bca;color:var(--aura,#93ffe3)
 }
-body:not(.still) .sp-card,body:not(.still) .sp-copy{animation:spEnter .34s cubic-bezier(.16,.76,.26,1) backwards}
-@keyframes spEnter{from{transform:translateY(1.35vw);opacity:0}}
+body:not(.still) .sp-card,body:not(.still) .sp-copy{animation:spEnter .12s cubic-bezier(.16,.76,.26,1) backwards}
+@keyframes spEnter{from{transform:translateY(.72vw);opacity:0}}

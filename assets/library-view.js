@@ -38,23 +38,35 @@
   return btn
  })
  let tab=0, cursor=0, index=0, browse=false, items=[], ticket=0, timer, waiting=false, failed=false
- let lastMove=-Infinity,settle,rapid=false
+ let lastMove=-Infinity,settle,rapid=false,frame=0
+ function flush(){
+  if(!frame)return
+  cancelAnimationFrame(frame);frame=0
+  if(api.active)paint()
+ }
  function settleMotion(){
+  flush()
   rapid=false
   root.classList.remove('shRapid')
+  if(api.active&&!waiting&&!document.hidden&&!Details.active&&!SearchUI.active&&!window.QuickMenu?.active){
+   preview(services()?undefined:items[index],0)
+  }
  }
  function motion(){
   const now=performance.now()
-  if(now-lastMove<175){
-   if(!rapid)root.classList.add('shRapid')
-   rapid=true
+  if(rapid||now-lastMove<150){
+   if(!rapid){
+    rapid=true
+    root.classList.add('shRapid')
+    preview.freeze()
+   }
    clearTimeout(settle)
-   settle=setTimeout(settleMotion,185)
+   settle=setTimeout(settleMotion,205)
   }
   lastMove=now
  }
  let picked,focused,lit,lastHint,posters,providerCards=false
- const visited=new Set()
+ const visited=new Set(),positions=new Map()
  const mode=()=>tabs[tab][0]
  const services=()=>mode()==='providers'
  const columns=()=>services()?4:5
@@ -67,23 +79,28 @@
  function text(el,value){
   if(el.textContent!==value)el.textContent=value
  }
- function poster(i){
-  const card=node(track,'shPoster')
+ function poster(){
+  const card=document.createElement('div')
+  card.className='shPoster'
   const fallback=node(card,'shFallback')
   const label=node(card,'shLabel')
   const name=node(label,'shName'),detail=node(label,'shDetail'),service=node(label,'shService')
-  let mark,previous
-  card.update=item=>{
+  let mark,previous,i
+  card.update=(item,at)=>{
+   i=at
    if(previous!==item){
+    if(previous&&previous.poster!==item.poster)card.classList.remove('posterMissing')
     previous=item
     text(fallback,item.title)
     text(name,item.title)
     text(detail,[item.type,item.year].filter(Boolean).join(' · '))
     const providers=Library.serviceNames(item)
     text(service,providers.length?providers[0]+(providers.length>1?' +'+(providers.length-1):''):'Kein Angebot')
+    const genres=Array.isArray(item.genres)?item.genres.slice(0,2):[]
+    card.subtitle=[item.type,item.year,...genres,...providers.slice(0,3)].filter(Boolean).join('   ·   ')
    }
    Library.posterBadge(card,item)
-   if(Library.saved(item)){
+   if(mode()==='saved'||Library.saved(item)){
     if(!mark){
      mark=node(card,'shMark')
      window.Ice.add(mark,'mark')
@@ -108,14 +125,83 @@
   card.onclick=()=>{index=i;browse=true;toggleProvider()}
   return card
  }
- const cardAt=i=>track.children[i]
- function syncCards(){
-  const providers=services()
-  if(providers!==providerCards){track.textContent='';providerCards=providers}
-  while(track.children.length>items.length)track.lastChild.remove()
-  const selected=providers?Library.selected():null
-  const make=providers?provider:poster
-  items.forEach((item,i)=>(cardAt(i)||make(i)).update(item,selected))
+ // The image loader uses global catalogue indices. Keep its two visible
+ // rows and up to two warm rows on each side, even for long watchlists.
+ const cards=[],spares=[]
+ let first=0,lastScroll=-1,slide,travel=0
+ const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+ const cardAt=i=>cards[i-first]
+ function stopSlide(){
+  if(slide){slide.cancel();slide=null}
+ }
+ function scrollToRow(scroll){
+  // Retarget a row already in motion from its current visual position.
+  // Read the animation clock instead of forcing a synchronous style/layout pass.
+  const progress=slide?.effect?.getComputedTiming?.().progress
+  const remaining=progress==null?0:travel*(1-progress)
+  stopSlide()
+  if(items.length)syncCards(scroll)
+  // Keep the transform relative to the recycled rows. The resting position
+  // is committed first, so an interrupted animation never moves focus offscreen.
+  const offset=scroll-first/5,step=services()?7.75:26.6
+  const move=n=>'translate3d(0,'+(-n*step)+'vw,0)'
+  const target=move(offset),delta=scroll-lastScroll
+  track.style.transform=target
+  if(lastScroll>=0&&Math.abs(delta)===1&&!waiting&&track.animate&&
+     !reduced.matches&&!document.body.classList.contains('still')){
+   travel=Math.max(-1.25,Math.min(1.25,delta+remaining))
+   slide=track.animate([{transform:move(offset-travel)},{transform:target}],{
+    duration:rapid?90:140,easing:'cubic-bezier(.22,.74,.24,1)'
+   })
+  }
+  lastScroll=scroll
+ }
+ function clearCards(){
+  stopSlide()
+  track.textContent=''
+  cards.length=spares.length=0
+  first=0;lastScroll=-1;lit=null
+ }
+ function recycle(card){
+  card.remove()
+  spares.push(card)
+ }
+ function syncCards(scroll,refresh=false){
+  if(providerCards!==services()){
+   clearCards()
+   providerCards=services()
+  }
+  if(providerCards){
+   if(refresh){
+    const selected=Library.selected()
+    items.forEach((item,i)=>{
+     if(!cards[i])cards.push(provider(i))
+     cards[i].update(item,selected)
+    })
+   }
+   return
+  }
+  const start=Math.max(0,scroll-2)*5
+  const end=Math.min(items.length,(scroll+4)*5)
+  if(!refresh&&first===start&&first+cards.length===end)return
+  if(refresh)first=start
+  while(first<start&&cards.length){recycle(cards.shift());first++}
+  while(first+cards.length>end&&cards.length)recycle(cards.pop())
+  if(!cards.length)first=start
+  while(first>start){
+   const card=spares.pop()||poster()
+   first--
+   card.update(items[first],first)
+   cards.unshift(card)
+   track.prepend(card)
+  }
+  if(refresh)cards.forEach((card,i)=>card.update(items[first+i],first+i))
+  while(first+cards.length<end){
+   const i=first+cards.length,card=spares.pop()||poster()
+   card.update(items[i],i)
+   cards.push(card)
+   track.appendChild(card)
+  }
  }
  function toggleProvider(){
   const chosen=Library.selected().slice()
@@ -124,7 +210,7 @@
   if(p<0)chosen.push(id)
   else chosen.splice(p,1)
   Library.setProviders(chosen)
-  visited.clear()
+  visited.clear();positions.clear()
   cardAt(index).update(items[index],chosen)
   paint()
  }
@@ -136,26 +222,25 @@
   return next
  }
  function paint(){
-  picked=highlight(picked,buttons[tab],'picked')
-  focused=highlight(focused,!browse&&buttons[cursor],'lit')
-  lit=highlight(lit,browse&&items.length&&cardAt(index),'lit')
-  if(!browse)Lens.move(buttons[cursor])
   const row=Math.floor(index/columns())
   const scroll=services()?Math.max(0,Math.min(row,Math.ceil(items.length/4)-4)):row
-  const transform='translate3d(0px, '+(-scroll*(services()?7.75:26.6))+'vw, 0px)'
-  if(track.style.transform!==transform)track.style.transform=transform
+  if(scroll!==lastScroll)scrollToRow(scroll)
+  picked=highlight(picked,buttons[tab],'picked')
+  const next=(!browse||!items.length)&&buttons[cursor]
+  if(next&&next!==focused&&!rapid)Lens.move(next)
+  focused=highlight(focused,next,'lit')
+  lit=highlight(lit,browse&&items.length&&cardAt(index),'lit')
   const current=items[index]
-  preview(services()?null:current)
+  if(waiting&&!current)preview.freeze()
+  else if(!rapid)preview(services()?undefined:current)
   text(title,!services()&&current?current.title:tabs[tab][1])
   let subtitle=''
   if(services()){
    subtitle='Wähle deine Abos. Ohne Auswahl siehst du alle Dienste. Keine automatische Kontoprüfung.'
   }else if(current){
    if(!posters)posters=SearchUI.posterWindow()
-   posters.show(items,scroll,2,cardAt)
-   const providers=Library.serviceNames(current)
-   const genres=Array.isArray(current.genres)?current.genres.slice(0,2):[]
-   subtitle=[current.type,current.year,...genres,...providers.slice(0,3)].filter(Boolean).join('   ·   ')
+   posters.show(items,scroll,2,cardAt,index)
+   subtitle=cardAt(index).subtitle
   }
   text(caption,subtitle)
   const hint=browse?(services()?'OK  Auswahl ändern':'OK  Details     ·     ▶  Öffnen     ·     ☰  Merkliste'):
@@ -173,42 +258,49 @@
   clearTimeout(timer)
   timer=null
   const id=++ticket,category=mode()
-  const previous=retain&&items[index]?items[index].id:null
   waiting=true;failed=false
   if(!retain||!items.length){
    if(posters)posters.reset()
    items=[];index=0
-   track.style.transition='none'
    root.classList.toggle('shProviders',services())
    pending(!services())
    text(message,'')
    paint()
   }
-  // When holding a direction skip building 30 cards for each passing tab.
-  // A single cached selection or explicit OK/Down resolves immediately.
+  // Skip intermediate tabs on a held key. Explicit OK/Down is immediate.
   if(delay&&!services()&&category!=='saved'&&(rapid||!visited.has(category))){
-   timer=setTimeout(()=>resolveList(id,category,previous),rapid?95:55)
-  }else resolveList(id,category,previous)
+   timer=setTimeout(()=>resolveList(id,category,retain),rapid?65:35)
+  }else resolveList(id,category,retain)
  }
- async function resolveList(id,category,previous){
+ async function resolveList(id,category,retain){
   if(id!==ticket||!api.active)return
   timer=null
   try{
    const list=services()?Library.providers:await Library.list(category)
    if(id!==ticket||!api.active)return
+   // A refresh may resolve after the user has moved to a different title.
+   const previous=retain?items[index]?.id:positions.get(category)?.id
+   const fallback=retain?index:positions.get(category)?.index||0
    items=Array.isArray(list)?list:[]
-   const next=previous===null?-1:items.findIndex(i=>i.id===previous)
-   index=next<0?Math.max(0,Math.min(items.length-1,index)):next
+   index=Math.max(0,Math.min(items.length-1,fallback))
+   if(previous!=null&&items[index]?.id!==previous){
+    const next=items.findIndex(i=>i.id===previous)
+    if(next>=0)index=next
+   }
    if(posters){
     if(items.length&&!services())posters.reset()
     else posters.clear()
    }
-   syncCards()
+   if(items.length){
+    lastScroll=-1
+    syncCards(Math.floor(index/columns()),true)
+   }
+   else clearCards()
    visited.add(category)
    text(message,items.length?'':empty())
   }catch(e){
    if(id!==ticket||!api.active)return
-   failed=true;items=[];track.textContent=''
+   failed=true;items=[];clearCards()
    if(posters)posters.clear()
    message.textContent='Die Mediathek ist gerade nicht erreichbar. Mit OK erneut versuchen.'
   }
@@ -216,12 +308,12 @@
   waiting=false
   if(!items.length)browse=false
   paint()
-  requestAnimationFrame(()=>{if(id===ticket)track.style.transition=''})
  }
  function select(i,now=false){
   cursor=i;browse=false
   if(i===tabs.length-1){paint();return}
   if(tab===i&&(items.length||waiting)&&!failed&&!(now&&timer)){paint();return}
+  if(items[index])positions.set(mode(),{index,id:items[index].id})
   tab=i
   load(false,!now)
  }
@@ -232,19 +324,22 @@
   load()
  }
  function close(){
+  if(frame){cancelAnimationFrame(frame);frame=0}
+  api.active=false
   clearTimeout(settle);lastMove=-Infinity;settleMotion()
   clearTimeout(timer);timer=null;ticket++
-  api.active=false;root.hidden=true;document.body.classList.remove('shelving')
+  root.hidden=true;document.body.classList.remove('shelving')
   preview(null)
   if(posters)posters.clear()
-  items=[];track.textContent='';waiting=false;lit=null
+  items=[];waiting=false;clearCards();positions.clear()
   pending(false)
   SystemPanels.resume()
   if(typeof window.refreshHome==='function')window.refreshHome()
  }
  function refresh(){if(api.active)load(true)}
- function key(k){
+ function key(k,native=false){
   if(!api.active)return
+  if(!native||k<19||k>22||!browse)flush()
   if(k>=19&&k<=22)motion()
   if(k===66)k=23
   if(k===4){
@@ -283,7 +378,11 @@
   if(k===20&&(Math.floor(index/width)+1)*width<items.length)index=Math.min(items.length-1,index+width)
   if(k===21&&index>0)index--
   if(k===22&&index<items.length-1)index++
-  paint()
+  // Keep the logical selection current for OK even if the device delivers
+  // multiple D-pad repeats in one frame. Only paint the final cursor position.
+  if(native&&rapid&&browse){
+   if(!frame)frame=requestAnimationFrame(()=>{frame=0;if(api.active)paint()})
+  }else paint()
  }
  const api=window.Shelf={active:false,open,close,key,refresh,current:()=>browse&&!services()?items[index]:null,paint}
 })()

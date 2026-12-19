@@ -69,8 +69,7 @@
 function resumeCinema(){
  if(QuickMenu.active||Safety.active||TVSettings.active||SystemPanels.active||Pairing.active||edit)return
  if(Details.active){
-  const item=Details.current()
-  if(item)Cinema.select(item,document.querySelector('.td-art'))
+  Details.resumeCinema()
  }else if(SearchUI.active)SearchUI.paint()
  else if(Shelf.active)Shelf.paint()
  else if(titles.length&&!apps)Cinema.select(titles[0],document.querySelector('.sp-art'))

@@ -60,5 +60,89 @@
    return null
   }
  }
- const api=window.TitleRanking={backend:wasm?'wasm':'js',lastRun:'js',batch}
+ // Keep normalized titles only, never full catalogue entries or previous queries.
+ // The word boundaries and folding are shared by both backends.
+ const slots=1024,queryLimit=96,storage=20480
+ let names=[],titles=[],searchData,encoded=false
+ function normalize(text){
+  return String(text||'').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'')
+   .replace(/ß/g,'ss').replace(/[^\p{L}\p{N}]+/gu,' ').trim()
+ }
+ function index(items){
+  let changed=items.length!==names.length
+  for(let i=0;i<items.length;i++){
+   const name=items[i].title||''
+   if(names[i]===name)continue
+   changed=true
+   names[i]=name
+   titles[i]=normalize(name)
+  }
+  if(!changed)return
+  names.length=titles.length=items.length
+  encoded=false
+ }
+ function encode(){
+  if(!searchData)searchData=new Uint16Array(wasm.memory.buffer,wasm.search_data(),storage)
+  let offset=slots+queryLimit
+  for(const s of titles){
+   if(offset+s.length+1>storage)return false
+   searchData[offset++]=s.length
+   for(let j=0;j<s.length;j++)searchData[offset++]=s.charCodeAt(j)
+  }
+  encoded=true
+  return true
+ }
+ function near(word,q){
+  if(q.length<4||word.length+1<q.length)return false
+  let i=0
+  while(i<q.length&&word[i]===q[i])i++
+  if(i===q.length)return true
+  const tail=q.slice(i+1)
+  return word.startsWith(tail,i)||word.startsWith(tail,i+1)||word.startsWith(q.slice(i),i+1)||
+   (i+1<q.length&&word[i]===q[i+1]&&word[i+1]===q[i]&&word.startsWith(q.slice(i+2),i+2))
+ }
+ function score(s,q,tokens){
+  const pos=s.indexOf(q)
+  if(pos===0)return q.length===s.length?6:5
+  if(pos>0)return s.includes(' '+q)?4:3
+  if(tokens.length===1&&q.length<4)return 0
+  let value=2
+  const words=s.split(' ')
+  for(const token of tokens){
+   let hit=0
+   for(const word of words){
+    if(word.startsWith(token)){hit=2;break}
+    if(near(word,token))hit=1
+   }
+   if(!hit)return 0
+   value=Math.min(value,hit)
+  }
+  return value
+ }
+ function match(q){
+  if(!wasm||titles.length<64||titles.length>slots||q.length<4||q.length>queryLimit)return false
+  try{
+   if(!encoded&&!encode())return false
+   for(let i=0;i<q.length;i++)searchData[slots+i]=q.charCodeAt(i)
+   return !!wasm.search(titles.length,q.length)
+  }catch(_){return false}
+ }
+ function search(items,query,limit=30){
+  api.lastSearch='js'
+  const q=normalize(query)
+  if(!q||!items.length||limit<=0)return []
+  index(items)
+  const native=match(q)
+  if(native)api.lastSearch='wasm'
+  const tokens=q.split(' '),groups=[[],[],[],[],[],[]]
+  for(let i=0;i<items.length;i++){
+   const n=native?searchData[i]:score(titles[i],q,tokens)
+   if(n&&groups[n-1].length<limit)groups[n-1].push(items[i])
+  }
+  // A transliterated German query such as "Muenchen" may have no literal matches.
+  const matches=[].concat(...groups.reverse()).slice(0,limit)
+  if(!matches.length&&/[aou]e/.test(q))return search(items,q.replace(/([aou])e/g,'$1'),limit)
+  return matches
+ }
+ const api=window.TitleRanking={backend:wasm?'wasm':'js',lastRun:'js',lastSearch:'js',batch,search}
 })()

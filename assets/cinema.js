@@ -1,17 +1,15 @@
 ;(() => {
   // Only an explicit switch to "trailer" can activate the isolated native player.
   // In "still" the already displayed artwork is the sole source.
-  let setting='scenes', current=null
-  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)')
-
-  function allowed(){
-    return !document.hidden&&!reduced.matches&&!document.body.matches('.still,.open,.inSystem,.tvSettingsOpen')&&
-      !document.documentElement.classList.contains('orbiting')
-  }
-  function visible(el){
-    if(!allowed()||!el.isConnected||el.closest('[hidden]'))return false
+  let setting='scenes', current=null, pendingWake=false
+  const gate=window.SceneMotion
+  function inView(el){
+    if(!el.isConnected||el.closest('[hidden]'))return false
     const details=document.getElementById('titleDetail')
     if(details&&!details.hidden&&!details.contains(el))return false
+    if(el.classList.contains('sp-art')&&document.body.matches('.searching,.shelving,.apps'))return false
+    if(el.closest('#finder:not(.browsing)'))return false
+    if(el.closest('#shelf')&&document.body.classList.contains('searching'))return false
     return true
   }
   function release(session){
@@ -27,23 +25,56 @@
     if(!session)return
     current=null
     clearTimeout(session.timer)
+    session.el.classList.remove('cinemaPaused','cinemaVideo')
     if(session.motion)session.motion.classList.remove('cinemaMotion')
     release(session)
     if(session.native){
       try{Stick.stopPreview()}catch(e){}
     }
   }
-  function active(session){
-    if(current!==session)return false
-    if(visible(session.el)&&session.el.offsetWidth&&getComputedStyle(session.el).visibility!=='hidden')return true
-    stop()
-    return false
+  function pause(session){
+    if(session.paused)return
+    session.paused=true
+    session.el.classList.add('cinemaPaused')
+    clearTimeout(session.timer)
+    if(session.next)session.delay=Math.max(0,session.due-performance.now())
+    if(session.native){
+      session.native=false
+      session.el.classList.remove('cinemaVideo')
+      try{Stick.stopPreview()}catch(e){}
+      session.next=trailer
+      session.delay=3000
+    }
+  }
+  function sync(){
+    if(pendingWake&&!gate.blocked()){
+      pendingWake=false
+      if(!current&&setting!=='off'&&window.resumeCinema)window.resumeCinema()
+    }
+    const session=current
+    if(!session)return
+    if(!session.el.isConnected)return stop()
+    if(session.held||gate.blocked()||!inView(session.el))return pause(session)
+    if(!session.paused)return
+    session.paused=false
+    session.el.classList.remove('cinemaPaused')
+    if(session.next)after(session,session.delay,session.next)
   }
   // Never run a polling loop. The short delay avoids requests as the focus
   // crosses a row. At most one extra image is loaded or decoded at a time.
   function after(session,ms,callback){
     clearTimeout(session.timer)
-    session.timer=setTimeout(()=>{if(active(session))callback(session)},ms)
+    session.next=callback
+    session.delay=ms
+    if(session.paused)return
+    session.due=performance.now()+ms
+    session.timer=setTimeout(()=>{
+      if(session!==current)return
+      sync()
+      if(session!==current||session.paused)return
+      session.next=null
+      callback(session)
+    },ms)
   }
   function scene(session){
     const url=session.urls.shift()
@@ -57,22 +88,31 @@
       if(session.urls.length)after(session,1350,scene)
     }
     img.onerror=advance
-    img.onload=()=>{
-      if(!active(session)||session.extra!==img)return
+    function show(){
+      if(session.extra!==img)return
       session.el.appendChild(img)
       after(session,7800,advance)
+    }
+    img.onload=()=>{
+      if(session!==current||session.extra!==img)return
+      sync()
+      if(session!==current)return
+      if(session.paused)after(session,0,show)
+      else show()
     }
     after(session,6500,advance)
     img.src=url
   }
   function unavailable(){
     const session=current
-    if(!session||!session.native||!active(session))return
+    if(!session||!session.native)return
     session.native=false
+    session.el.classList.remove('cinemaVideo')
     after(session,50,scene)
   }
   function trailer(session){
     session.native=true
+    session.el.classList.add('cinemaVideo')
     try{
       const {video,imdb,series}=session
       if(Stick.preview(video,imdb,series)===false)unavailable()
@@ -95,8 +135,11 @@
       if(!el||current&&current.el===el)stop()
       return
     }
-    if(setting==='off'||!visible(el))return
-    if(current&&current.el===el&&current.item===item)return
+    if(setting==='off'||!inView(el))return
+    if(current&&current.el===el&&current.item===item){
+      current.held=false
+      return sync()
+    }
     stop()
     const urls=[], ids=new Set()
     // A cached cover and a preview can use different resolutions of the same shot.
@@ -114,6 +157,7 @@
       imdb:/^tt\d{7,10}$/.test(item.imdbId||'')?item.imdbId:'',
       series:item.type==='Serie',native:false
     }
+    sync()
     after(current,1500,begin)
   }
   function mode(name){
@@ -126,12 +170,19 @@
     setting=next
     if(session)select(session.item,session.el)
   }
-  function onVisibilityChange(){if(current&&!allowed())stop()}
-  const observer=new MutationObserver(onVisibilityChange)
-  observer.observe(document.documentElement,{attributes:true,attributeFilter:['class']})
-  observer.observe(document.body,{attributes:true,attributeFilter:['class']})
-  document.addEventListener('visibilitychange',onVisibilityChange)
+  function resumeIfIdle(){
+    pendingWake=true
+    // Let the native activity restore its focused screen first.
+    Promise.resolve().then(sync)
+  }
+  gate.watch(sync)
   window.addEventListener('pagehide',stop)
-  reduced.addEventListener('change',onVisibilityChange)
-  window.Cinema={select,stop,mode,unavailable}
+  // Hold the exact visible shot, including a partially blended extra scene.
+  // Removing its transform or slide here would reveal the first shot again.
+  function hold(el){
+    if(!current||current.el!==el)return
+    current.held=true
+    pause(current)
+  }
+  window.Cinema={select,hold,stop,mode,unavailable,resumeIfIdle}
 })()
