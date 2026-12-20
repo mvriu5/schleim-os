@@ -386,7 +386,8 @@ final class NativePage extends View {
             StaticLayout message=wrap(empty,1060,3,1.15f,Layout.Alignment.ALIGN_CENTER);
             draw(message,110,352-message.getHeight()/2f);
         }
-        String help=model.has("services")?"OK   Auswählen          ↑   Kategorien":"OK   Details        ·        ▶   Öffnen        ·        ☰   Merkliste";
+        if(!model.has("services"))return;
+        String help="OK   Auswählen          ↑   Kategorien";
         font(14,MEDIUM,WHITE);
         float w=p.measureText(help);
         glass(620-w/2,662,w+40,33,17,false);
