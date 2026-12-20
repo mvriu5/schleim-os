@@ -6,6 +6,9 @@ import static de.schleimos.tv.GridNavigation.*;
 
 // Only the platform and view edges are simulated. The actual Launcher owns all transitions.
 class Home {
+    final Queue<Runnable> jobs=new ArrayDeque<>();
+    void rank(Runnable job){jobs.add(job);}
+    boolean isDestroyed(){return false;}
     final Map<String,String> prefs=new HashMap<>();
     Home getPreferences(int mode){return this;}
     Home edit(){return this;}
@@ -47,6 +50,8 @@ class NativePage {
     int tabAt(float x){return -1;}
     int copyLimit(String s){return 0;}
     boolean overflow(String s){return false;}
+    final Queue<Runnable> pending=new ArrayDeque<>();
+    void post(Runnable task){pending.add(task);}
     void postDelayed(Runnable task,long ms){scheduled.put(task,ms);}
     void removeCallbacks(Runnable task){scheduled.remove(task);}
     void runAt(long ms){
@@ -56,6 +61,7 @@ class NativePage {
     void display(JSONObject m,boolean contrast){model=m;renders++;}
     void setContentDescription(String s){description=s;}
     void sky(int i){}
+    void keyFocus(int row,int column){model.put("ky",row).put("kx",column);}
     void slide(String s){}
 }
 class GridFocus {
@@ -76,24 +82,32 @@ class GridFocus {
     void tabs(boolean active){}
 }
 class PosterRow {
+    boolean ready;
+    Runnable afterFrame;
+    boolean afterReadyFrame(int top,Runnable task){
+        if(!ready)return false;
+        afterFrame=task;
+        return true;
+    }
     void anticipate(String url){}
     int windows,session,base,reused;
-    String[] previous=new String[0];
-    void pressure(boolean value){}
+    JSONArray[] previous=new JSONArray[0];
+    void pressure(boolean value,boolean localRow){}
     void highlight(boolean value){}
     void setTranslationY(float y){}
-    void warm(String data){}
-    void warmApps(String data){}
-    void window(int id,int start,int top,String data,boolean lite,boolean warm,boolean measure){
+    int warmed;
+    void warm(JSONArray[] data){warmed=data.length;}
+    void warmApps(JSONArray[] data){}
+    void window(int id,int start,int top,JSONArray[] data,boolean lite,boolean warm,boolean measure){
         windows++;
-        String[] cards=data.split("\n",-1);
+        JSONArray[] cards=data;
         assert start<=top&&top<start+cards.length&&cards.length<=30;
         for(int i=0;i<cards.length;i++){
-            if(!cards[i].isEmpty())continue;
+            if(cards[i]!=null)continue;
             int prior=start+i-base;
             assert session==id&&prior>=0&&prior<previous.length;
             cards[i]=previous[prior];
-            assert !cards[i].isEmpty();
+            assert cards[i]!=null;
             reused++;
         }
         previous=cards;session=id;base=start;

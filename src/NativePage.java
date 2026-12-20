@@ -41,9 +41,50 @@ final class NativePage extends View {
     private String extra="",slide="";
     private Canvas c;
 
+    // Android retains the static page display list between overlay frames.
+    final View overlay;
+    private int keyRow,keyColumn;
+    void keyFocus(int row,int column){
+        keyRow=row;keyColumn=column;
+        overlay.invalidate();
+    }
+    private boolean destroyed,loadingSettings;
+    void loadIcons(GridFocus focus){
+        worker.execute(()->{
+            Bitmap controls=asset("control-ice.png"),navigation=asset("navigation-ice.png");
+            post(()->{
+                if(destroyed)return;
+                icons=controls;bar.sprite(navigation);focus.navigationIcons(navigation);
+                invalidate();
+            });
+        });
+    }
+    private void loadSettings(){
+        if(settingsIcons!=null||loadingSettings)return;
+        loadingSettings=true;
+        worker.execute(()->{
+            Bitmap sheet=asset("settings-ice.png");
+            post(()->{
+                if(destroyed)return;
+                loadingSettings=false;settingsIcons=sheet;
+                if(model!=null&&model.optBoolean("grid"))invalidate();
+            });
+        });
+    }
     NativePage(Context context,DetailLayer art){
         super(context);
         this.art=art;
+        overlay=new View(context){
+            @Override protected void onDraw(Canvas canvas){
+                if(model==null)return;
+                c=canvas;c.save();c.scale(getWidth()/1280f,getHeight()/720f);
+                if(model.has("keys"))drawKey(keyRow,keyColumn,true);
+                else if("saver".equals(model.optString("mode")))saver();
+                c.restore();c=null;
+            }
+        };
+        overlay.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        overlay.setVisibility(INVISIBLE);
         logo.moveTo(6,65);logo.quadTo(14,15,50,15);logo.quadTo(86,15,94,65);
         logo.quadTo(99,93,76,86);logo.quadTo(65,78,55,86);logo.quadTo(50,91,45,86);
         logo.quadTo(35,78,24,86);logo.quadTo(1,93,6,65);
@@ -71,7 +112,7 @@ final class NativePage extends View {
         rims.clear();buddy=null;
         if(!active||!model.optBoolean("apps")){skyIndex=-1;sky=null;}
     }
-    void destroy(){skyIndex=-1;worker.shutdownNow();}
+    void destroy(){destroyed=true;skyIndex=-1;worker.shutdownNow();}
     private final float[] actionEdges=new float[6],tabEdges=new float[TAB_WIDTHS.length];
     private int actionCount;
     int actionAt(float x){for(int i=0;i<actionCount;i++)if(x<=actionEdges[i])return i;return -1;}
@@ -131,8 +172,11 @@ final class NativePage extends View {
         contrast=high;
         active=true;
         if(!mode.equals("shelf")&&!mode.equals("details"))sky(model.optInt("scene",0));
-        if(model.has("bar"))bar.bind(getContext(),model.optString("bar"),0,false,high);
-        if(icons==null)icons=asset("control-ice.png");
+        if(model.has("bar"))bar.bind(model.optString("bar"),0,false,high);
+        if(model.optBoolean("grid"))loadSettings();
+        boolean dynamic=mode.equals("saver")||model.has("keys");
+        overlay.setVisibility(dynamic?VISIBLE:INVISIBLE);
+        if(dynamic)keyFocus(model.optInt("ky"),model.optInt("kx"));
         if(mode.equals("details"))refreshImage();else auxiliary("");
         setVisibility(VISIBLE);
         invalidate();
@@ -152,7 +196,7 @@ final class NativePage extends View {
             case "search":if(model.has("keys"))keyboard();else shelf(true);break;
             case "shelf":shelf(false);break;
             case "apps":apps();break;
-            case "saver":saver();break;
+            case "saver":skyBackground();c.drawColor(0x55050915);break;
             case "details":
                 c.drawColor(0xff0b0c11);
                 if(model.optBoolean("related"))related();else details();
@@ -163,9 +207,21 @@ final class NativePage extends View {
         c=null;
     }
     private void fill(int color){p.setColor(color);p.setStyle(Paint.Style.FILL);}
-    private void gradient(float x,float y,float a,float b,int... colors){
+    private final Shader homeSide=fade(295,0,1010,0,0xff101117,0xc111141c,0x40161924,0x00262e3e);
+    private final Shader homeBottom=fade(0,0,0,487,0x90070911,0,0,0x610a0b10,0xff090a0f);
+    private final Shader shelfSide=fade(474,0,1190,0,0xff101117,0xf9171920,0x50181620,0x10121620);
+    private final Shader shelfBottom=fade(0,96,0,435,0x19262d40,0xff0b0c11);
+    private final Shader relatedSide=fade(0,0,1130,0,0xff101117,0xff171920,0x15121620);
+    private final Shader relatedBottom=fade(0,135,0,435,0x00101117,0xff0b0c11);
+    private final Shader detailBottom=fade(0,280,0,720,0x00090a0f,0x6e0d0f16,0xd9090a0f);
+    private final Shader detailSide=fade(128,0,986,0,0xff0b0c10,0xc90b0d12,0x63101218,0x00101218);
+    private final android.util.SparseArray<Shader> veils=new android.util.SparseArray<>();
+    private static Shader fade(float x,float y,float a,float b,int... colors){
+        return new LinearGradient(x,y,a,b,colors,null,Shader.TileMode.CLAMP);
+    }
+    private void gradient(Shader shader){
         fill(WHITE);
-        p.setShader(new LinearGradient(x,y,a,b,colors,null,Shader.TileMode.CLAMP));
+        p.setShader(shader);
         c.drawRect(screen,p);
         p.setShader(null);
     }
@@ -258,7 +314,9 @@ final class NativePage extends View {
         if(sky!=null)c.drawBitmap(sky,null,screen,p);
         String theme=model.optString("light");
         int veil="night".equals(theme)?0x68020921:"dawn".equals(theme)?0x3b3153aa:"dusk".equals(theme)?0x46103864:0x2112698d;
-        gradient(507,-92,773,812,veil,0,0,0xff071625);
+        Shader tint=veils.get(veil);
+        if(tint==null){tint=fade(507,-92,773,812,veil,0,0,0xff071625);veils.put(veil,tint);}
+        gradient(tint);
         if(model.optBoolean("stars")){
             fill(0x90ffffff);
             for(int i=0;i<STARS.length;i+=2)c.drawCircle(STARS[i],STARS[i+1],1.2f,p);
@@ -293,8 +351,8 @@ final class NativePage extends View {
     }
     private void home(){
         c.save();c.clipRect(0,0,1280,487);
-        gradient(295,0,1010,0,0xff101117,0xc111141c,0x40161924,0x00262e3e);
-        gradient(0,0,0,487,0x90070911,0,0,0x610a0b10,0xff090a0f);
+        gradient(homeSide);
+        gradient(homeBottom);
         c.restore();
         header();
         JSONObject first=model.optJSONObject("item");
@@ -342,8 +400,8 @@ final class NativePage extends View {
         font(27,Typeface.DEFAULT_BOLD,WHITE);line("Entdecken",70,456,600);
     }
     private void shelf(boolean search){
-        gradient(474,0,1190,0,0xff101117,0xf9171920,0x50181620,0x10121620);
-        gradient(0,96,0,435,0x19262d40,0xff0b0c11);
+        gradient(shelfSide);
+        gradient(shelfBottom);
         if(search){
             JSONArray meta=model.optJSONArray("meta");
             if(meta!=null){
@@ -403,19 +461,20 @@ final class NativePage extends View {
         glass(225,top,830,240,30,false);
         for(int j=0;j<4;j++){
             String row=model.optJSONArray("keys").optString(j);
-            float w=830f/row.length();
-            for(int i=0;i<row.length();i++){
-                float x=225+i*w,y=top+60*j;
-                boolean on=model.optInt("ky")==j&&model.optInt("kx")==i;
-                if(on)glass(x+4,y+4,w-8,52,25,true);
-                String label=j==3?KEY_ACTIONS[i]:row.substring(i,i+1);
-                font(22,MEDIUM,on?INK:WHITE);line(label,x+(w-p.measureText(label))/2,y+30,w);
-            }
+            for(int i=0;i<row.length();i++)drawKey(j,i,false);
         }
         if(!query.isEmpty()&&model.optInt("count")==0){
             font(23,MEDIUM,WHITE);
             line(query.length()<2?"Mindestens zwei Zeichen eingeben":"Keine Treffer",420,top+296,660);
         }
+    }
+    private void drawKey(int j,int i,boolean on){
+        String row=model.optJSONArray("keys").optString(j);
+        if(i<0||i>=row.length())return;
+        float w=830f/row.length(),x=225+i*w,y=(model.optString("query").isEmpty()?273:113)+60*j;
+        if(on)glass(x+4,y+4,w-8,52,25,true);
+        String label=j==3?KEY_ACTIONS[i]:row.substring(i,i+1);
+        font(22,MEDIUM,on?INK:WHITE);line(label,x+(w-p.measureText(label))/2,y+30,w);
     }
     private static final float[][] ROUTE={
         {0,65,54,8,21},{18,73,17,7,54},{37.2f,39,8,28,63},{55.2f,8,16,57,56},
@@ -426,10 +485,9 @@ final class NativePage extends View {
     private boolean awake,orbitMotion;
     void orbit(boolean foreground,boolean motion){
         awake=foreground;orbitMotion=motion;
-        if(awake&&model!=null&&"saver".equals(model.optString("mode")))invalidate();
+        if(model!=null&&"saver".equals(model.optString("mode")))overlay.invalidate();
     }
     private void saver(){
-        skyBackground();c.drawColor(0x55050915);
         boolean moving=awake&&orbitMotion&&isShown()&&hasWindowFocus();
         double elapsed=(android.os.SystemClock.uptimeMillis()-orbitStart)/1000.0;
         float t=moving?(float)(elapsed%120):System.currentTimeMillis()/60000%2==0?0:55.2f;
@@ -452,7 +510,7 @@ final class NativePage extends View {
             c.rotate(-.5f-12.5f*hover,121.5f,101.5f);
             buddy.draw(c);c.restore();
         }
-        if(moving)postInvalidateDelayed(84);
+        if(moving)overlay.postInvalidateDelayed(84);
     }
     private Bitmap settingsIcons;
     private String pairing="";
@@ -463,7 +521,6 @@ final class NativePage extends View {
         int selected=model.optInt("selected");
         String title=model.optString("heading");
         if(model.optBoolean("grid")){
-            if(settingsIcons==null)settingsIcons=asset("settings-ice.png");
             glass(MARGIN,35,1280-2*MARGIN,75,38,selected<0);
             icon("search",113,72,29,selected<0);
             font(26,MEDIUM,selected<0?INK:WHITE);line(title,149,72,990);
@@ -545,12 +602,12 @@ final class NativePage extends View {
             c.restore();
         }
         if(related){
-            gradient(0,0,1130,0,0xff101117,0xff171920,0x15121620);
-            gradient(0,135,0,435,0x00101117,0xff0b0c11);
+            gradient(relatedSide);
+            gradient(relatedBottom);
         }else{
             c.drawColor(0x21668ad0);
-            gradient(0,280,0,720,0x00090a0f,0x6e0d0f16,0xd9090a0f);
-            gradient(128,0,986,0,0xff0b0c10,0xc90b0d12,0x63101218,0x00101218);
+            gradient(detailBottom);
+            gradient(detailSide);
         }
     }
     private void details(){

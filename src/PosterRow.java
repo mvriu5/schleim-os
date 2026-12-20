@@ -36,7 +36,9 @@ final class PosterRow extends FrameLayout {
             finally{anticipating.set(false);}
         });
     }
-    void pressure(boolean high){
+    private volatile boolean localRow;
+    void pressure(boolean high,boolean allowLocalRow){
+        localRow=allowLocalRow;
         if(constrained==high)return;
         constrained=high;
         if(session!=0&&gridEnabled())motion(animate);
@@ -46,12 +48,12 @@ final class PosterRow extends FrameLayout {
     private final IntConsumer ready;
     private final ThreadPoolExecutor decoder=new ThreadPoolExecutor(2,2,5,TimeUnit.SECONDS,
         new ArrayBlockingQueue<>(32),new ThreadPoolExecutor.DiscardOldestPolicy());
-    private final LruCache<String,Bitmap> cache=new LruCache<String,Bitmap>(budget){
-        protected int sizeOf(String key,Bitmap image){return image.getAllocationByteCount();}
+    private final LruCache<Object,Bitmap> cache=new LruCache<Object,Bitmap>(budget){
+        protected int sizeOf(Object key,Bitmap image){return image.getAllocationByteCount();}
     };
     private final java.util.function.Function<String,java.io.InputStream> artwork;
-    private String[] metadata=new String[0];
-    String metadata(int index){
+    private JSONArray[] metadata=new JSONArray[0];
+    JSONArray metadata(int index){
         int off=index-base;
         return off>=0&&off<metadata.length?metadata[off]:null;
     }
@@ -65,7 +67,31 @@ final class PosterRow extends FrameLayout {
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
     private final RectF rect=new RectF();
     private volatile int generation;
-    private Runnable pendingWarm;
+    private Runnable pendingWarm,afterFrame;
+    private boolean windowPosted;
+    private final Runnable commitWindow=()->{
+        windowPosted=false;
+        Runnable plan=afterFrame;
+        afterFrame=null;
+        if(plan!=null)plan.run();
+    };
+    private void cancelWindow(){
+        if(windowPosted)removeCallbacks(commitWindow);
+        windowPosted=false;
+        afterFrame=null;
+    }
+    boolean afterReadyFrame(int top,Runnable plan){
+        if(!grid.showing()||grid.top()!=top||!isShown())return false;
+        int end=Math.min(top+10,grid.count());
+        for(int i=top;i<end;i++)if(!grid.resident(i,true))return false;
+        cancelWindow();
+        afterFrame=plan;
+        // A queued preview batch must not start for the superseded viewport.
+        cancelWarm();
+        generation++;
+        invalidate();
+        return true;
+    }
     private void cancelWarm(){
         if(pendingWarm!=null)removeCallbacks(pendingWarm);
         pendingWarm=null;
@@ -138,14 +164,16 @@ final class PosterRow extends FrameLayout {
             int top=grid.top();
             for(int i=top+9;i>=top;i--){
                 Bitmap image=grid.retained(i);
-                String json=metadata(i);
-                if(image!=null&&json!=null)cache.put(key(kind,sessionLite,image.getWidth()==PREVIEW_WIDTH,json),image);
+                JSONArray card=metadata(i);
+                if(image!=null&&card!=null)cache.put(key(kind,sessionLite,image.getWidth()==PREVIEW_WIDTH,card),image);
             }
         }
+        cancelWindow();
         expand=lastSelection=0;
         cancelWarm();
         generation++;
-        metadata=new String[0];session=0;
+        metadata=new JSONArray[0];
+        cancelVisible();session=0;
         decoder.getQueue().clear();
         anticipating.set(false);
         grid.clear();
@@ -184,38 +212,81 @@ final class PosterRow extends FrameLayout {
         if(gridEnabled()){grid.select(index);selection.invalidate();return;}
         if(cards!=null&&index>=first&&index<first+cards.length)redraw();
     }
-    void warm(String data){
+    void warm(JSONArray[] data){
         warm(GridNavigation.POSTERS,data,++filmRequest);
     }
-    void warmApps(String data){
+    void warmApps(JSONArray[] data){
         warm(GridNavigation.APPS,data,++appRequest);
     }
-    private void warm(int type,String data,int ticket){
+    private void warm(int type,JSONArray[] data,int ticket){
         final int request=generation;
         boolean apps=type==GridNavigation.APPS;
         if(constrained||session!=0||android.os.SystemClock.uptimeMillis()<pressureUntil)return;
         decoder.execute(()->{
-            int limit=apps?10:15;
-            String[] cards=data.split("\\n",limit+1);
+            int limit=apps?10:budget>=(8<<20)?20:15;
+            JSONArray[] cards=data;
             for(int i=0;i<Math.min(limit,cards.length);i++){
                 if(ticket!=(apps?appRequest:filmRequest))return;
                 if(constrained||generation!=request||android.os.SystemClock.uptimeMillis()<pressureUntil)return;
-                // 5 full posters, 10 previews and 10 app banners fit into
+                // 5 full posters, up to 15 previews and 10 app banners fit into
                 // the existing 8 MiB LRU. Smaller heaps only warm previews.
                 boolean small=budget<(7<<20)||(!apps&&i>=5);
                 if(small&&cache.get(key(type,false,false,cards[i]))!=null)continue;
-                decode(request,type,-1,cards[i],false,small);
+                // The fourth row may use the disk cache, never an extra download.
+                if(i>=15)cachedPreview(request,-1,cards[i]);
+                else decode(request,type,-1,cards[i],false,small,null);
             }
         });
     }
-    private String key(int type,boolean lite,boolean small,String json){
-        return type+":"+(type!=GridNavigation.APPS&&lite)+":"+small+json;
+    // Card fields are scalar values, published once and never mutated.
+    private static final class CardKey {
+        final JSONArray fields;
+        final int flags,hash;
+        CardKey(int type,boolean lite,boolean small,JSONArray fields){
+            this.fields=fields;
+            flags=type*4+(type!=GridNavigation.APPS&&lite?2:0)+(small?1:0);
+            int h=flags;
+            for(int i=0;i<fields.length();i++)h=31*h+java.util.Objects.hashCode(fields.opt(i));
+            hash=h;
+        }
+        @Override public int hashCode(){return hash;}
+        @Override public boolean equals(Object other){
+            if(!(other instanceof CardKey))return false;
+            CardKey k=(CardKey)other;
+            if(flags!=k.flags||fields.length()!=k.fields.length())return false;
+            for(int i=0;i<fields.length();i++)
+                if(!java.util.Objects.equals(fields.opt(i),k.fields.opt(i)))return false;
+            return true;
+        }
     }
-    void window(int id,int start,int top,String data,boolean lite,boolean warm,boolean measure){
-        String[] list=data.split("\\n",-1);
+    private static CardKey key(int type,boolean lite,boolean small,JSONArray card){
+        return new CardKey(type,lite,small,card);
+    }
+
+    // Only the UI thread edits visibleJobs. A job survives a scroll while
+    // the same card remains visible. Speculative batches still expire per window.
+    private final java.util.Map<Integer,VisibleJob> visibleJobs=new java.util.HashMap<>();
+    private final class VisibleJob implements Runnable {
+        final int type,at;
+        final JSONArray card;
+        final boolean lite;
+        volatile boolean cancelled;
+        VisibleJob(int type,int at,JSONArray card,boolean lite){
+            this.type=type;this.at=at;this.card=card;this.lite=lite;
+        }
+        public void run(){decode(generation,type,at,card,lite,false,this);}
+        void cancel(){cancelled=true;decoder.remove(this);}
+    }
+    private void cancelVisible(){
+        for(VisibleJob job:visibleJobs.values())job.cancel();
+        visibleJobs.clear();
+    }
+    void window(int id,int start,int top,JSONArray[] data,boolean lite,boolean warm,boolean measure){
+        cancelWindow();
+        JSONArray[] list=data;
         if(list.length>30||top-start>=list.length)return;
         for(int i=0;i<list.length;i++){
-            if(!list[i].isEmpty())continue;
+            if(list[i]!=null)continue;
             int prior=start+i-base;
             if(session!=id||prior<0||prior>=metadata.length)return;
             list[i]=metadata[prior];
@@ -225,10 +296,19 @@ final class PosterRow extends FrameLayout {
         boolean reverse=moving&&top<first;
         session=id;sessionLite=lite;metadata=list;base=start;first=top;
         int request=++generation;
-        decoder.getQueue().clear();
+        if(!moving)cancelVisible();
+        if(!decoder.getQueue().isEmpty()){
+            for(Runnable task:decoder.getQueue())
+                if(!(task instanceof VisibleJob))decoder.remove(task);
+        }
         anticipating.set(false);
         grid.begin(id,measure);
         final int type=kind,visible=kind==GridNavigation.RELATED?5:10;
+        if(!visibleJobs.isEmpty())visibleJobs.values().removeIf(job->{
+            if(job.at>=top&&job.at<top+visible&&job.at-start<list.length&&
+               job.card==list[job.at-start]&&job.type==type&&job.lite==lite)return false;
+            job.cancel();return true;
+        });
         long cooldown=pressureUntil-android.os.SystemClock.uptimeMillis();
         if(constrained||cooldown>0)grid.trim(false);
         else grid.window(start,start+list.length);
@@ -242,6 +322,9 @@ final class PosterRow extends FrameLayout {
             if(small&&(!warm||constrained))continue;
             Bitmap original=small?grid.fullSize(at):null;
             if(original!=null){
+                // The LRU already owns this bitmap. A separate thumbnail
+                // would allocate extra pixels and be replaced on reversal.
+                if(cache.get(key(type,lite,false,list[at-start]))==original)continue;
                 ahead.add(()->{
                     try{
                         Bitmap thumb=Bitmap.createScaledBitmap(original,PREVIEW_WIDTH,original.getHeight()*PREVIEW_WIDTH/original.getWidth(),true);
@@ -250,21 +333,42 @@ final class PosterRow extends FrameLayout {
                 });
                 continue;
             }
-            if(grid.resident(at,small))continue;
-            String json=list[at-start];
-            Bitmap hit=cache.get(key(type,lite,false,json));
+            if(grid.resident(at,small)||visibleJobs.containsKey(at))continue;
+            JSONArray card=list[at-start];
+            Bitmap hit=cache.get(key(type,lite,false,card));
             if(hit!=null){grid.put(at,hit,"");continue;}
-            Bitmap preview=cache.get(key(type,lite,true,json));
+            Bitmap preview=cache.get(key(type,lite,true,card));
             if(preview!=null){
                 grid.put(at,preview,"");
                 if(small)continue;
             }
-            Runnable job=()->decode(request,type,at,json,lite,small);
-            if(!small)decoder.execute(job);
-            else if(moving&&cooldown<=0&&at>=nextRow&&at<nextRow+GridNavigation.COLUMNS){
+            if(!small){
+                VisibleJob job=new VisibleJob(type,at,card,lite);
+                visibleJobs.put(at,job);decoder.execute(job);
+                continue;
+            }
+            Runnable job=()->decode(request,type,at,card,lite,true,null);
+            if(moving&&cooldown<=0&&at>=nextRow&&at<nextRow+GridNavigation.COLUMNS){
                 if(adjacent==null)adjacent=new java.util.ArrayList<>(GridNavigation.COLUMNS);
                 adjacent.add(job);
             }else ahead.add(job);
+        }
+        // Under transient frame pressure keep only a single adjacent row.
+        // Never bypass the memory cooldown, thermal limits or the user's profile.
+        if(constrained&&localRow&&warm&&type==GridNavigation.POSTERS&&cooldown<=0){
+            int near=reverse&&top>=5?top-5:top+visible;
+            java.util.ArrayList<Runnable> local=new java.util.ArrayList<>(5);
+            for(int i=near;i<Math.min(near+5,start+list.length);i++){
+                if(i<start||grid.resident(i,true))continue;
+                int at=i;
+                local.add(()->cachedPreview(request,at,list[at-start]));
+            }
+            if(!local.isEmpty())decoder.execute(()->{
+                for(Runnable task:local){
+                    if(generation!=request||!localRow||android.os.SystemClock.uptimeMillis()<pressureUntil)return;
+                    task.run();
+                }
+            });
         }
         if(ahead.isEmpty()&&adjacent==null)return;
         Runnable batch=()->{
@@ -299,19 +403,18 @@ final class PosterRow extends FrameLayout {
         };
         postDelayed(pendingWarm,delay);
     }
-    private void decode(int request,int type,int at,String json,boolean lite,boolean small){
-        if(request!=generation||small&&constrained)return;
-        String key=key(type,lite,small,json);
+    private void decode(int request,int type,int at,JSONArray item,boolean lite,boolean small,VisibleJob job){
+        if(job!=null?job.cancelled:request!=generation||small&&constrained)return;
+        CardKey key=key(type,lite,small,item);
         Bitmap image=cache.get(key);
         String label="";
         try{
             if(image==null){
-                JSONArray item=new JSONArray(json);
                 label=item.optString(1);
                 image=type==GridNavigation.APPS?app(item,small):compose(item,small,type==GridNavigation.RELATED);
-                if(image!=null&&(at<0||!small)&&request==generation&&
+                if(image!=null&&(at<0||!small)&&(job!=null?!job.cancelled:request==generation)&&
                    (at>=0||!constrained&&android.os.SystemClock.uptimeMillis()>=pressureUntil)){
-                    if(!small)cache.remove(key(type,lite,true,json));
+                    if(!small)cache.remove(key(type,lite,true,item));
                     cache.put(key,image);
                 }
             }
@@ -319,8 +422,11 @@ final class PosterRow extends FrameLayout {
         catch(OutOfMemoryError low){cache.evictAll();}
         final Bitmap result=image;
         final String title=label;
-        if(at>=0&&request==generation)post(()->{
-            if(request==generation)grid.put(at,result,title);
+        if(at>=0&&(job!=null?!job.cancelled:request==generation))post(()->{
+            if(job!=null){
+                if(!visibleJobs.remove(at,job))return;
+            }else if(request!=generation)return;
+            grid.put(at,result,title);
         });
     }
     private Bitmap app(JSONArray item,boolean small)throws Exception{
@@ -385,12 +491,33 @@ final class PosterRow extends FrameLayout {
         });
     }
 
+    private void cachedPreview(int request,int at,JSONArray item){
+        if(generation!=request)return;
+        CardKey key=key(GridNavigation.POSTERS,false,true,item);
+        Bitmap found=cache.get(key);
+        try{
+            if(found==null)found=compose(item,true,false,true);
+        }catch(Exception unavailable){return;}
+        catch(OutOfMemoryError low){cache.evictAll();return;}
+        if(found==null||generation!=request||android.os.SystemClock.uptimeMillis()<pressureUntil)return;
+        final Bitmap preview=found;
+        if(at<0){if(!constrained)cache.put(key,preview);}
+        else post(()->{
+            if(generation==request&&localRow&&!grid.resident(at,true)&&android.os.SystemClock.uptimeMillis()>=pressureUntil)
+                grid.put(at,preview,"");
+        });
+    }
     private Bitmap compose(JSONArray item,boolean small,boolean related)throws Exception{
+        return compose(item,small,related,false);
+    }
+    private Bitmap compose(JSONArray item,boolean small,boolean related,boolean localOnly)throws Exception{
         String url=item.getString(0);
         if(!url.startsWith("https://images.justwatch.com/poster/"))return null;
         Bitmap source=home.source(url);
         boolean borrowed=source!=null;
-        if(!borrowed)try(InputStream input=media.image(Uri.parse(url))){
+        byte[] local=localOnly&&!borrowed?media.cachedArtwork(url):null;
+        if(localOnly&&!borrowed&&local==null)return null;
+        if(!borrowed)try(InputStream input=localOnly?new java.io.ByteArrayInputStream(local):media.image(Uri.parse(url))){
             BitmapFactory.Options options=new BitmapFactory.Options();
             options.inSampleSize=small&&!url.contains("/s166/")?2:1;
             options.inMutable=true;
@@ -525,7 +652,16 @@ final class PosterRow extends FrameLayout {
         removeView(gl);gl=null;mode="row";invalidate();
     }
     @Override protected void onDraw(Canvas c){
-        if(gridEnabled()){grid.draw(c,paint,rect);return;}
+        if(gridEnabled()){
+            grid.draw(c,paint,rect);
+            // A ready viewport can survive short reversals without evicting
+            // the origin row or starting full-size decodes for intermediate rows.
+            if(afterFrame!=null&&!windowPosted){
+                windowPosted=true;
+                postDelayed(commitWindow,48);
+            }
+            return;
+        }
         if(cards==null||gl!=null)return;
         for(int i=0;i<cards.length;i++){
             bounds(rect,i,first+i==selected);

@@ -101,7 +101,7 @@ final class PosterGrid {
             // scrolls to finish before the next key, without queuing motion.
             float previous=offset(now);
             boolean glide=active&&motion&&Math.abs(delta)==1&&
-                (interval>=55||delta*previous<0)&&complete(next)&&complete(top);
+                interval>=55&&complete(next)&&complete(top);
             distance=Math.max(-1.25f,Math.min(1.25f,delta+previous));
             duration=Math.min(96f,Math.max(40f,interval-16f));
             slide=glide?now:0;

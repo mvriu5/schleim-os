@@ -9,7 +9,6 @@ import android.view.View;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import org.json.JSONArray;
-import org.json.JSONException;
 
 /** Draw the cursor on the Android UI thread, in the same traversal as the native grid. */
 final class GridFocus extends View {
@@ -39,9 +38,16 @@ final class GridFocus extends View {
     private long received;
     boolean measure;
     private final NavStrip bar=new NavStrip();
+    void navigationIcons(android.graphics.Bitmap bitmap){bar.sprite(bitmap);invalidate();}
     private final TextPaint label=new TextPaint(Paint.ANTI_ALIAS_FLAG);
-    private String previous,title,subtitle;
+    private JSONArray previous;
+    private String title,subtitle;
     private int previousWidth;
+    // Identity is stable across overlapping windows. Cache text shaping
+    // for the last few cards so a reversal only redraws the labels.
+    private final JSONArray[] captions=new JSONArray[8];
+    private final String[] titles=new String[8],subtitles=new String[8];
+    private int captionSlot;
 
     private final PosterRow posters;
     GridFocus(Context context,PosterRow posters) {
@@ -75,7 +81,7 @@ final class GridFocus extends View {
 
             presented=false;
         }else if(entering||appBackdrop&&!keep){clear();entering=true;}
-        count=bar.bind(getContext(),data,selected,motion,contrast);
+        count=bar.bind(data,selected,motion,contrast);
         if(count==0){clear();return;}
         kind=GridNavigation.NAV;
         animate=motion;glide=lastMove=0;
@@ -103,6 +109,9 @@ final class GridFocus extends View {
         kind=0;
         received=0;
         previous=null;
+        java.util.Arrays.fill(captions,null);
+        java.util.Arrays.fill(titles,null);
+        java.util.Arrays.fill(subtitles,null);
     }
     boolean active(){return kind!=0;}
     boolean keepsApps(){return kind==GridNavigation.NAV&&appBackdrop;}
@@ -149,12 +158,17 @@ final class GridFocus extends View {
     }
 
     private void caption(Canvas canvas,int unit){
-        String metadata=posters.metadata(index);
+        JSONArray metadata=posters.metadata(index);
         if(metadata==null)metadata=previous;
         if(metadata==null)return;
         if(previous!=metadata||previousWidth!=unit){
-            try{
-                JSONArray item=new JSONArray(metadata);
+            if(previousWidth!=unit)java.util.Arrays.fill(captions,null);
+            int slot=0;
+            while(slot<captions.length&&captions[slot]!=metadata)slot++;
+            if(slot<captions.length){
+                title=titles[slot];subtitle=subtitles[slot];
+            }else{
+                JSONArray item=metadata;
                 label.setTextSize(.0312f*unit);
                 label.setLetterSpacing(-.045f);
                 label.setFakeBoldText(true);
@@ -163,8 +177,11 @@ final class GridFocus extends View {
                 label.setLetterSpacing(-.02f);
                 label.setFakeBoldText(false);
                 subtitle=TextUtils.ellipsize(item.optString(7),label,.885f*unit,TextUtils.TruncateAt.END).toString();
-                previous=metadata;previousWidth=unit;
-            }catch(JSONException bad){return;}
+                captions[captionSlot]=metadata;
+                titles[captionSlot]=title;subtitles[captionSlot]=subtitle;
+                captionSlot=(captionSlot+1)%captions.length;
+            }
+            previous=metadata;previousWidth=unit;
         }
         label.setTextSize(.0312f*unit);
         label.setLetterSpacing(-.045f);

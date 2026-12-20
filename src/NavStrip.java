@@ -1,9 +1,7 @@
 package de.schleimos.tv;
 
-import android.content.Context;
 import android.graphics.*;
 import android.os.SystemClock;
-import java.io.InputStream;
 import org.json.JSONArray;
 import org.json.JSONException;
 
@@ -29,7 +27,8 @@ final class NavStrip {
         for(int i=0;i<5;i++){cells[i]=new RectF();icons[i]=new Rect();}
     }
 
-    int bind(Context context,String data,int selected,boolean glide,boolean highContrast){
+    void sprite(Bitmap bitmap){sprite=bitmap;}
+    int bind(String data,int selected,boolean glide,boolean highContrast){
         if(data==null||data.length()>2048)return 0;
         if(!data.equals(previous)){
             previous=null;
@@ -52,9 +51,6 @@ final class NavStrip {
                 previous=data;
             }catch(JSONException bad){return 0;}
         }
-        if(sprite==null)try(InputStream in=context.getAssets().open("navigation-ice.png")){
-            sprite=BitmapFactory.decodeStream(in);
-        }catch(java.io.IOException missing){/* Text labels remain usable. */}
         motion=glide;contrast=highContrast;index=selected;began=lastMove=0;
         return selected>=0&&selected<size?size:0;
     }

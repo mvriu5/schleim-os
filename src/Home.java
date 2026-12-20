@@ -50,7 +50,8 @@ public class Home extends Activity {
         return threads;
     }
     private final ExecutorService browsePool=workers(4), searchPool=workers(2), trailerPool=workers(2);
-    private final ExecutorService indexPool=workers(1);
+    private final ExecutorService indexPool=workers(1),rankingPool=workers(1);
+    void rank(Runnable job){rankingPool.execute(job);}
     private CatalogIndex index;
     private volatile String indexEngine="";
     private final java.util.concurrent.atomic.AtomicInteger queryVersion=new java.util.concurrent.atomic.AtomicInteger();
@@ -133,6 +134,8 @@ public class Home extends Activity {
         android.widget.FrameLayout surface=new android.widget.FrameLayout(this);
         surface.addView(artwork);
         surface.addView(page);
+        surface.addView(page.overlay);
+        page.loadIcons(focus);
         surface.addView(posters);
         surface.addView(focus);
         setContentView(surface);
@@ -594,7 +597,7 @@ public class Home extends Activity {
         if(detailLayer!=null&&level>=TRIM_MEMORY_RUNNING_LOW)detailLayer.trim();
         if(page!=null&&level>=TRIM_MEMORY_RUNNING_LOW)page.trim();
         if(media!=null)media.trimMemory(level);
-        if(ready&&level>=TRIM_MEMORY_RUNNING_LOW)ui.trim();
+        if(ready&&level>=TRIM_MEMORY_RUNNING_LOW)ui.trim(level<TRIM_MEMORY_UI_HIDDEN);
     }
     @Override protected void onDestroy() {
         NavigationMetrics.stop(getWindow());
@@ -611,7 +614,7 @@ public class Home extends Activity {
         search.set(null);
         queryVersion.incrementAndGet();
         indexPool.execute(index::close);
-        indexPool.shutdown();
+        indexPool.shutdown();rankingPool.shutdownNow();
         browsePool.shutdownNow();searchPool.shutdownNow();trailerPool.shutdownNow();
         unregisterReceiver(changes);
         ready=false;

@@ -121,7 +121,8 @@ final class Launcher {
         if(apps.length()>0)state.putString("app",apps.optJSONObject(appIndex).optString("id"));
     }
     void pause(){
-        running=false;page.orbit(false,false);
+        page.removeCallbacks(rowBackdrop);
+        similarTicket++;running=false;page.orbit(false,false);
         page.removeCallbacks(persistRecent);writeRecent();
         lastImage="";page.removeCallbacks(idle);page.removeCallbacks(tick);page.removeCallbacks(cycle);
         page.removeCallbacks(loadSearch);page.removeCallbacks(preload);
@@ -151,10 +152,16 @@ final class Launcher {
         lite=cfg.optBoolean("lite")||mode.equals("eco");
         focus.motion(motion);
         page.orbit(running,motion&&!lite&&pressure==0&&heat==0);
-        posters.pressure(lite||n>=2||mode.equals("performance"));
+        posters.pressure(lite||n>=2||mode.equals("performance"),!lite&&mode.equals("balanced")&&thermal==0);
     }
     boolean motion=true,lite;
-    void trim(){bound=null;catalog.keySet().removeIf(k->!k.equals("popular")&&!k.equals(CATEGORIES[tab]));}
+    void trim(){trim(false);}
+    void trim(boolean foreground){
+        // PosterRow already trims its tiles. Dropping this alias while the
+        // shelf is visible would discard the survivors on the very next key.
+        if(!foreground||!running||gridKind!=POSTERS||bound!=list||!focus.hasCards())bound=null;
+        catalog.keySet().removeIf(k->!k.equals("popular")&&!k.equals(CATEGORIES[tab]));
+    }
     boolean localOnly(){return panels.localOnly();}
     void restore(){if(running)panels.restore();}
     void toast(String message){Toast.makeText(host,message,Toast.LENGTH_SHORT).show();}
@@ -185,6 +192,8 @@ final class Launcher {
         beforeSaver=screen;screen="saver";render();
     }
     private void load(){
+        popularTicket++;personalTicket++;similarTicket++;personalList=null;
+        rankingPopular=rankingPersonal=false;
         requests.clear();catalog.clear();titles=new JSONArray();failed=false;
         int id=++serial;requests.put(id,"popular");
         refreshIndex=1;refreshAt=android.os.SystemClock.elapsedRealtime()+12000;
@@ -222,19 +231,33 @@ final class Launcher {
         if(!interim)requests.remove(id);
         if(items.length()==0&&catalog.containsKey(name))return;
         if(!source.equals("snapshot")||!catalog.containsKey(name))catalog.put(name,items);
-        if(name.equals("popular")){
-            titles=ranked(null,false);failed=titles.length()==0;
-            JSONArray urls=new JSONArray(),first=new JSONArray();
-            for(int i=0;i<Math.min(5,titles.length());i++){
-                JSONObject o=titles.optJSONObject(i);
-                urls.put(o.optString("poster"));first.put(o);
-            }
-            art.home(++serial,urls);
-            if(!interim&&!failed)bridge.storeHome(services.toString(),first.toString());
-        }
-        if(screen.equals("shelf")&&(CATEGORIES[tab].equals(name)||tab==5)&&(!browsing||list.length()==0)){
+        if(name.equals("popular"))refreshPopular(!interim);
+        if(screen.equals("shelf")&&(tab==5||tab!=0&&CATEGORIES[tab].equals(name))&&(!browsing||list.length()==0)){
             category();render();
-        }else if(screen.equals("home")&&name.equals("popular"))render();
+        }
+    }
+    private void refreshPopular(boolean persist){
+        int ticket=++popularTicket;
+        if(scores.length()==0){
+            publishPopular(catalog.getOrDefault("popular",new JSONArray()),persist);
+            return;
+        }
+        rankingPopular=true;
+        rank(null,false,()->ticket==popularTicket,items->publishPopular(items,persist));
+    }
+    private void publishPopular(JSONArray items,boolean persist){
+        rankingPopular=false;
+        titles=items;failed=titles.length()==0;
+        JSONArray urls=new JSONArray(),first=new JSONArray();
+        for(int i=0;i<Math.min(5,titles.length());i++){
+            JSONObject o=titles.optJSONObject(i);
+            urls.put(o.optString("poster"));first.put(o);
+        }
+        art.home(++serial,urls);
+        if(persist&&!failed)bridge.storeHome(services.toString(),first.toString());
+        if(onShelf(0)&&(!browsing||list.length()==0)){
+            list=titles;index=limit(positions[0],list.length());render();
+        }else if(screen.equals("home"))render();
     }
     private int order(JSONObject app){
         JSONArray chosen=array(cfg,"order");
@@ -303,16 +326,15 @@ final class Launcher {
         return arr(o.optString("poster"),o.optString("title"),meta,name,saved(o),seen(o),contrast(),
           join(meta,genres(o),android.text.TextUtils.join("   ·   ",providers.subList(0,Math.min(3,names.size())))));
     }
-    private String rows(JSONArray a,int kind,int start,int end){
-        StringBuilder b=new StringBuilder();
-        for(int i=start;i<Math.min(end,a.length());i++){
-            if(i>start)b.append('\n');
-            // PosterRow.window understands an empty line as retained metadata.
+    private JSONArray[] rows(JSONArray a,int kind,int start,int end){
+        JSONArray[] cards=new JSONArray[Math.max(0,Math.min(end,a.length())-start)];
+        for(int i=start;i<start+cards.length;i++){
+            // Null retains the same card from the overlapping window.
             if(a==bound&&kind==gridKind&&i>=windowStart&&i<windowEnd)continue;
             JSONObject o=a.optJSONObject(i);
-            b.append(kind==APPS?arr(o.optString("id"),o.optString("name"),o.has("banner"),o.optString("revision")):describe(o));
+            cards[i-start]=kind==APPS?arr(o.optString("id"),o.optString("name"),o.has("banner"),o.optString("revision")):describe(o);
         }
-        return b.toString();
+        return cards;
     }
     private boolean contrast(){return cfg.optBoolean("contrast");}
     private void release(){
@@ -336,12 +358,30 @@ final class Launcher {
         int next=GridNavigation.first(kind,selected,a.length());
         if(top!=next){
             boolean reverse=next<top;top=next;
-            int left=related?3:reverse?15:5;
-            int start=Math.max(0,top-left);
-            int end=Math.min(a.length(),top+(related?8:30-left));
-            posters.window(session,start,top,rows(a,kind,start,end),lite,!lite,focus.measure);
-            windowStart=start;windowEnd=end;
+            // Keep the current metadata through the first draw. When the
+            // viewport is ready, only the final move needs a new decode plan.
+            if(kind==POSTERS&&windowStart<=next&&windowEnd>=Math.min(next+10,a.length())){
+                int ticket=session;
+                if(posters.afterReadyFrame(next,()->{
+                    if(ticket==session&&bound==a&&top==next)fillWindow(a,kind,next,reverse);
+                }))return;
+            }
+            fillWindow(a,kind,next,reverse);
         }
+    }
+    private void fillWindow(JSONArray a,int kind,int next,boolean reverse){
+        boolean related=kind==RELATED;
+        int left=related?3:reverse?15:5;
+        int start=Math.max(0,next-left);
+        int end=Math.min(a.length(),next+(related?8:30-left));
+        // At an edge, use spare slots in the opposite direction. Otherwise
+        // returning to row zero drops the third preview row on every reversal.
+        if(kind==POSTERS){
+            start=Math.min(start,Math.max(0,a.length()-25));
+            end=Math.max(end,Math.min(25,a.length()));
+        }
+        posters.window(session,start,next,rows(a,kind,start,end),lite,!lite,focus.measure);
+        windowStart=start;windowEnd=end;
     }
     private JSONArray recent(){
         if(recent==null){
@@ -382,6 +422,9 @@ final class Launcher {
         }
         return out;
     }
+    private boolean onShelf(int category){
+        return tab==category&&(screen.equals("shelf")||screen.equals("saver")&&"shelf".equals(beforeSaver));
+    }
     private void category(){
         if(tab==8)list=recent();
         else if(tab==9)list=serviceReleases();
@@ -389,7 +432,15 @@ final class Launcher {
         else if(tab==5){
             if(scores.length()==0){list=new JSONArray();index=0;return;}
             for(int i=0;i<4;i++)fetch(CATEGORIES[i]);
-            list=ranked(null,true);
+            list=personalList==null?new JSONArray():personalList;
+            rankingPersonal=true;
+            int ticket=++personalTicket;
+            rank(null,true,()->ticket==personalTicket,items->{
+                rankingPersonal=false;personalList=items;
+                if(!onShelf(5))return;
+                if(browsing&&list.length()>0)return;
+                list=items;index=limit(positions[5],list.length());render();
+            });
         }else if(tab==6)list=new JSONArray();
         else{
             String name=CATEGORIES[tab];fetch(name);
@@ -397,23 +448,49 @@ final class Launcher {
         }
         index=limit(positions[tab],tab==6?CODES.length:list.length());
     }
-    private Recommendations preferences;
-    private JSONArray ranked(JSONObject from,boolean personal){
+    private volatile int popularTicket,personalTicket,similarTicket;
+    private JSONArray personalList;
+    private boolean rankingPopular,rankingPersonal;
+    private VoteSnapshot votes;
+    // Entries are replaced on edit. Only the single ranking worker builds the profile.
+    private static final class VoteSnapshot {
+        final Map<String,JSONObject> entries=new LinkedHashMap<>();
+        Recommendations profile;
+        VoteSnapshot(JSONObject scores){
+            Iterator<String> ids=scores.keys();
+            while(ids.hasNext()){
+                String id=ids.next();
+                entries.put(id,scores.optJSONObject(id));
+            }
+        }
+        Recommendations preferences(){
+            if(profile==null){
+                profile=new Recommendations();
+                for(JSONObject vote:entries.values())
+                    if(vote!=null)profile.add(vote,vote.optInt("value",3)-3);
+            }
+            return profile;
+        }
+    }
+    private void rank(JSONObject from,boolean personal,java.util.function.BooleanSupplier current,
+                      java.util.function.Consumer<JSONArray> publish){
+        // Catalogue groups are immutable after delivery. Snapshot just their references.
+        Map<String,JSONArray> groups=new LinkedHashMap<>(catalog);
+        if(from==null&&votes==null)votes=new VoteSnapshot(scores);
+        VoteSnapshot snapshot=votes;
+        host.rank(()->{
+            if(!current.getAsBoolean())return;
+            JSONArray items=ranked(from,personal,groups,snapshot);
+            if(current.getAsBoolean())page.post(()->{
+                if(!host.isDestroyed()&&current.getAsBoolean())publish.accept(items);
+            });
+        });
+    }
+    private static JSONArray ranked(JSONObject from,boolean personal,Map<String,JSONArray> catalog,VoteSnapshot votes){
         boolean popular=from==null&&!personal;
-        if(from==null&&scores.length()==0)return popular?catalog.getOrDefault("popular",new JSONArray()):new JSONArray();
         Recommendations ranking;
         if(from!=null){ranking=new Recommendations();ranking.add(from,1);}
-        else{
-            if(preferences==null){
-                preferences=new Recommendations();
-                Iterator<String> ids=scores.keys();
-                while(ids.hasNext()){
-                    JSONObject vote=scores.optJSONObject(ids.next());
-                    if(vote!=null)preferences.add(vote,vote.optInt("value",3)-3);
-                }
-            }
-            ranking=preferences;
-        }
+        else ranking=votes.preferences();
         Map<String,JSONObject> unique=new LinkedHashMap<>();
         for(Map.Entry<String,JSONArray> entry:catalog.entrySet()){
             if(popular&&!entry.getKey().equals("popular"))continue;
@@ -421,8 +498,9 @@ final class Launcher {
             for(int i=0;i<group.length();i++){
                 JSONObject o=group.optJSONObject(i);
                 if(from!=null&&(key(o).equals(key(from))||o.optString("title").equals(from.optString("title"))))continue;
-                if(personal&&scores.has(key(o)))continue;
-                unique.put(key(o),o);
+                String id=key(o);
+                if(personal&&votes.entries.containsKey(id))continue;
+                unique.put(id,o);
             }
         }
         return ranking.sort(unique.values(),popular?unique.size():personal?40:15,from==null?.05:.04);
@@ -516,11 +594,8 @@ final class Launcher {
                 if(k==23){
                     if(t.star==5)scores.remove(key(o));
                     else put(scores,key(o),obj("value",t.star+1,"genres",o.optJSONArray("genres"),"type",o.optString("type"),"year",o.opt("year")));
-                    preferences=null;
-                    titles=ranked(null,false);
-                    JSONArray covers=new JSONArray();
-                    for(int i=0;i<Math.min(5,titles.length());i++)covers.put(titles.optJSONObject(i).optString("poster"));
-                    art.home(++serial,covers);
+                    votes=null;personalTicket++;personalList=null;rankingPersonal=false;
+                    refreshPopular(false);
                     saveLibrary();
                 }
             }else if(k==19||k==20)t.scroll=Math.max(0,Math.min(page.copyLimit(t.copy),t.scroll+(k==19?-270:270)));
@@ -549,9 +624,14 @@ final class Launcher {
             if(t.y==0)t.y=1;
             else if(t.y==1&&t.offers.length()>0)t.y=2;
             else{
-                t.similar=ranked(o,false);
-                if(t.similar.length()>0){t.y=3;t.related=limit(t.related,t.similar.length());}
-                else toast("Gerade keine ähnlichen Titel gefunden.");
+                int ticket=++similarTicket;
+                rank(o,false,()->ticket==similarTicket,items->{
+                    if(!running||title!=t||!screen.equals("details")||panels.active())return;
+                    t.similar=items;
+                    if(items.length()>0){
+                        t.y=3;t.related=limit(t.related,items.length());render();
+                    }else toast("Gerade keine ähnlichen Titel gefunden.");
+                });
             }
             return;
         }
@@ -601,12 +681,10 @@ final class Launcher {
             page.postDelayed(loadSearch,260);
         }
     }
-    private String[] keys(){
-        String[] lines=numbers?new String[]{"1234567890+-","!?:;&/@€%()","_#*\"'…,.=$⌫","↻ ⏎"}:
-            new String[]{"QWERTZUIOPÜẞ","ASDFGHJKLÖÄ","⇧YXCVBNM,.⌫","↻ ⏎"};
-        if(lower)for(int i=0;i<3;i++)lines[i]=lines[i].toLowerCase(Locale.GERMAN);
-        return lines;
-    }
+    private static final String[] NUMERIC_KEYS={"1234567890+-","!?:;&/@€%()","_#*\"'…,.=$⌫","↻ ⏎"};
+    private static final String[] UPPER_KEYS={"QWERTZUIOPÜẞ","ASDFGHJKLÖÄ","⇧YXCVBNM,.⌫","↻ ⏎"};
+    private static final String[] LOWER_KEYS={"qwertzuiopüß","asdfghjklöä","⇧yxcvbnm,.⌫","↻ ⏎"};
+    private String[] keys(){return numbers?NUMERIC_KEYS:lower?LOWER_KEYS:UPPER_KEYS;}
     private void searchKey(int k){
         if(k==4){
             if(!keyboard){keyboard=true;return;}
@@ -710,7 +788,11 @@ final class Launcher {
         else{
             index=positions[tab]=next;
             anticipated=next+(next-old);
-            background(item.optString("backdrop"));
+            page.removeCallbacks(rowBackdrop);
+            if(k==19||k==20){
+                // During key repeats, only decode the background we settle on.
+                page.postDelayed(rowBackdrop,60);
+            }else background(item.optString("backdrop"));
             page.removeCallbacks(preload);
             if(!lite)page.postDelayed(preload,180);
         }
@@ -720,10 +802,18 @@ final class Launcher {
     }
     void input(int k,String text){
         if(!running)return;
+        similarTicket++;
         activity();
         if(screen.equals("saver")){screen=beforeSaver;activity();render();return;}
         if(panels.active()){panels.input(k,text);render();return;}
-        if(text==null&&k>=19&&k<=22&&moveFocus(k))return;
+        if(text==null&&k>=19&&k<=22){
+            if(screen.equals("search")&&keyboard){
+                searchKey(k);
+                if(keyboard)page.keyFocus(ky,kx);else render();
+                return;
+            }
+            if(moveFocus(k))return;
+        }
         JSONObject o=current();
         if(text!=null){
             if(!screen.equals("search")){home();query="";}
@@ -759,6 +849,12 @@ final class Launcher {
     }
     private String beforeSaver="home";
     private int sceneIndex,anticipated=-1;
+    private final Runnable rowBackdrop=this::updateRowBackdrop;
+    private void updateRowBackdrop(){
+        if(!running||panels.active()||!"shelf".equals(screen)||!browsing)return;
+        JSONObject item=list.optJSONObject(index);
+        if(item!=null)background(item.optString("backdrop"));
+    }
     private void background(String url){
         if(url.equals(lastImage)&&!url.isEmpty())return;
         lastImage=url;sceneIndex=0;
@@ -783,7 +879,7 @@ final class Launcher {
             int film=GridNavigation.first(POSTERS,limit(positions[0],titles.length()),titles.length());
             int app=GridNavigation.first(APPS,limit(appIndex,apps.length()),apps.length());
             if(apps.length()>0&&nav==2)posters.warmApps(rows(apps,APPS,app,app+10));
-            if(titles.length()>0)posters.warm(rows(titles,POSTERS,film,film+15));
+            if(titles.length()>0)posters.warm(rows(titles,POSTERS,film,film+20));
             if(apps.length()>0&&nav!=2)posters.warmApps(rows(apps,APPS,app,app+10));
         }
         JSONObject o=current();
@@ -811,6 +907,7 @@ final class Launcher {
     }
     void render(){
         if(!running)return;
+        page.removeCallbacks(rowBackdrop);
         if(panels.active()){
             page.removeCallbacks(preload);page.removeCallbacks(cycle);lastImage="";
             release();panels.render();return;
@@ -875,6 +972,7 @@ final class Launcher {
                 }else{
                     release();put(m,"empty",!search&&tab==8?"Hier erscheinen deine zuletzt geöffneten Filmdetails.":
                         !search&&tab==9&&services.length()==0?"Wähle zuerst deine Streamingdienste unter „Meine Dienste“ aus.":
+                        !search&&(tab==0&&rankingPopular||tab==5&&rankingPersonal)?"Empfehlungen werden geladen …":
                         !search&&tab==4?"Deine Merkliste ist leer.":!search&&tab==5&&scores.length()==0?"Bewerte Titel für persönliche Empfehlungen.":requests.isEmpty()?"Keine Titel verfügbar.":"");
                 }
             }
@@ -886,6 +984,7 @@ final class Launcher {
         if(!lite&&!screen.equals("details")&&!screen.equals("apps")&&!screen.equals("saver"))page.postDelayed(preload,350);
     }
     void tap(float x,float y){
+        similarTicket++;
         if(panels.active()){panels.tap(x,y);render();return;}
         if(screen.equals("home")||screen.equals("apps")){
             boolean app=screen.equals("apps");

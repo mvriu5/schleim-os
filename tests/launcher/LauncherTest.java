@@ -27,6 +27,8 @@ public class LauncherTest {
         ui.result("network",bridge.ids.get("popular"),arr(),false);
         ui.apps(apps.toString());
         screen("home");
+        page.runAt(350);
+        assert posters.warmed==20;
         keys(19,22,22,23,22);
         screen("apps");
         assert focus.kind==APPS&&focus.index==1;
@@ -49,8 +51,34 @@ public class LauncherTest {
         }
         assert renders==page.renders;
         assert posters.reused>0;
+        assert posters.base==0&&posters.previous.length==25;
+        int beforeTrim=posters.session;
+        ui.trim(true);
+        keys(20,19);
+        assert posters.session==beforeTrim&&page.renders==renders;
+        posters.ready=true;
+        windows=posters.windows;
+        keys(20,19,20);
+        assert posters.windows==windows&&focus.index==5;
+        assert page.scheduled.values().stream().filter(ms->ms==60).count()==1;
+        page.runAt(60);
+        posters.afterFrame.run();
+        assert posters.windows==windows+1;
+        keys(19);
+        Runnable obsolete=posters.afterFrame;
+        keys(4);
+        obsolete.run();
+        assert posters.windows==windows+1;
+        keys(20);
+        posters.ready=false;
+        keys(20);
+        assert posters.windows==windows+3;
+        keys(19);
+        System.out.println("OK  Coalesced ready rows, obsolete plan after exit and immediate missing row");
+
         for(int i=0;i<19;i++)keys(20);
         assert focus.index==95&&page.description.equals("Film 95");
+        assert posters.base==75&&posters.previous.length==25;
         for(int i=0;i<19;i++)keys(19);
         assert focus.index==0&&page.description.equals("Film 0");
         System.out.println("OK  Offline snapshot, app resume and 1000 real Launcher inputs without full page render");
@@ -88,6 +116,9 @@ public class LauncherTest {
         ui.result("index",current,arr(items.opt(5),items.opt(4)),true);
         assert page.model.optInt("count")==2;
         page.runAt(260);assert bridge.remote==current;
+        renders=page.renders;
+        for(int i=0;i<100;i++)keys(22,21);
+        assert page.renders==renders&&page.model.optInt("kx")==0;
         keys(20,20,20,20,22);
         assert focus.index==1;
         ui.result("SearchUI",current,arr(items.opt(4),items.opt(7)),false);
@@ -98,5 +129,42 @@ public class LauncherTest {
         ui.pause();assert page.scheduled.isEmpty();
         System.out.println("OK  Search debounce, stale responses, local and remote merge, stable cursor");
     }
-    public static void main(String[] args){new LauncherTest().run();}
+    void asyncRanking(){
+        ui.start(null);ui.resume(false,false);
+        put(ui.scores,"id1",obj("value",5,"type","Film","year",2025));
+        int popular=bridge.ids.get("popular");
+        ui.result("snapshot",popular,arr(film(99,"nfx","Abo")),true);
+        host.jobs.remove().run();
+        ui.result("network",popular,arr(film(1,"nfx","Abo"),film(2,"nfx","Abo")),false);
+        page.pending.remove().run();
+        assert !page.model.has("item");
+        host.jobs.remove().run();page.pending.remove().run();
+        assert page.model.getJSONObject("item").getString("id").equals("id1");
+        ui.shelf(5,false);ui.render();
+        host.jobs.remove().run();page.pending.remove().run();
+        keys(20);
+        assert focus.size==1&&page.description.equals("Film 2");
+        keys(23,20,20);
+        host.jobs.remove().run();
+        keys(4);
+        page.pending.remove().run();
+        screen("shelf");
+        host.jobs.remove().run();page.pending.remove().run();
+        keys(23,20,20);
+        host.jobs.remove().run();page.pending.remove().run();
+        assert page.model.optBoolean("related")&&focus.size==1;
+        keys(4,19,22,22,23,23,4);
+        screen("shelf");
+        assert ui.scores.has("id2");
+        assert page.model.optString("empty").contains("geladen");
+        while(!host.jobs.isEmpty())host.jobs.remove().run();
+        while(!page.pending.isEmpty())page.pending.remove().run();
+        assert !page.model.optString("empty").contains("geladen");
+        assert !focus.hasCards();
+        System.out.println("OK  Background ranking, superseded snapshot, rated exclusion and detail return");
+    }
+    public static void main(String[] args){
+        new LauncherTest().run();
+        new LauncherTest().asyncRanking();
+    }
 }
