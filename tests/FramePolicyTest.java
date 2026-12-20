@@ -35,6 +35,16 @@ public class FramePolicyTest {
         p.quiet(24000);check(p.level(),0);
         int[] floors={0,0,1,2,3,3,3};
         for(int i=0;i<floors.length;i++)check(FramePolicy.thermalFloor(i),floors[i]);
+        p=new FramePolicy();
+        p.cpu(0,0);
+        if(p.sampleDue(999)||!p.sampleDue(1000))throw new AssertionError();
+        p.cpu(1000,950);
+        window(p,1000,3,51,0);
+        p.cpu(2000,1950);
+        window(p,2000,0,0,0);
+        window(p,2100,3,51,1);
+        p.cpu(6000,5600);
+        window(p,6000,3,51,1);
         System.out.println("FramePolicy OK");
     }
 }

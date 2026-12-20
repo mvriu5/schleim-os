@@ -14,11 +14,13 @@ final class NavStrip {
     private final RectF[] cells=new RectF[5];
     private final Rect[] icons=new Rect[5];
     private final String[] labels=new String[5];
+    private final float[] textX=new float[5];
+    private float measuredWidth,baseline;
     private final RectF box=new RectF(),icon=new RectF(),origin=new RectF();
     private final Path clip=new Path();
     private Bitmap sprite;
     private int size,index;
-    private long began;
+    private long began,lastMove;
     private boolean motion,contrast;
     private String previous;
 
@@ -31,6 +33,7 @@ final class NavStrip {
         if(data==null||data.length()>2048)return 0;
         if(!data.equals(previous)){
             previous=null;
+            measuredWidth=0;
             try{
                 JSONArray items=new JSONArray(data);
                 size=items.length();
@@ -52,21 +55,26 @@ final class NavStrip {
         if(sprite==null)try(InputStream in=context.getAssets().open("navigation-ice.png")){
             sprite=BitmapFactory.decodeStream(in);
         }catch(java.io.IOException missing){/* Text labels remain usable. */}
-        motion=glide;contrast=highContrast;index=selected;began=0;
+        motion=glide;contrast=highContrast;index=selected;began=lastMove=0;
         return selected>=0&&selected<size?size:0;
     }
 
+    void motion(boolean enabled){
+        motion=enabled;
+        if(!enabled)began=lastMove=0;
+    }
     void move(int next){
         long now=SystemClock.uptimeMillis();
         update(now);
         origin.set(box);
-        began=motion&&Math.abs(next-index)==1?now:0;
+        began=motion&&Math.abs(next-index)==1&&now-lastMove>=88?now:0;
+        lastMove=now;
         index=next;
     }
     private void update(long now){
         RectF target=cells[index];
-        if(began==0||now-began>=96){box.set(target);began=0;return;}
-        float p=(now-began)/96f;
+        if(began==0||now-began>=75){box.set(target);began=0;return;}
+        float p=(now-began+5)/80f;
         float q=(1-p)*(1-p)*(1-p);
         box.set(target.left+(origin.left-target.left)*q,target.top,
             target.right+(origin.right-target.right)*q,target.bottom);
@@ -80,7 +88,7 @@ final class NavStrip {
         box.set(box.left*width,box.top*width,box.right*width,box.bottom*width);
         box.inset(-box.width()*.0125f,-box.height()*.0125f);
         ink.setColor(pressed||contrast?Color.WHITE:0xd9ffffff);
-        if(pressed)box.inset(box.width()*.025f,box.height()*.04f);
+        if(pressed&&motion)box.inset(box.width()*.025f,box.height()*.04f);
         canvas.drawRoundRect(box,box.height()/2,box.height()/2,ink);
         ink.setTextSize(.0132f*width);
         content(canvas,width,false);
@@ -93,11 +101,17 @@ final class NavStrip {
         return began!=0;
     }
     private void content(Canvas canvas,float width,boolean focused){
+        if(width!=measuredWidth){
+            measuredWidth=width;
+            baseline=-(ink.ascent()+ink.descent())/2;
+            for(int i=0;i<size;i++)
+                textX[i]=cells[i].centerX()*width-(ink.measureText(labels[i])+.0268f*width)/2;
+        }
         for(int i=0;i<size;i++){
             RectF cell=cells[i];
             if(focused&&(box.left>cell.right*width||box.right<cell.left*width))continue;
             float cy=cell.centerY()*width;
-            float x=cell.centerX()*width-(ink.measureText(labels[i])+.0268f*width)/2;
+            float x=textX[i];
             if(sprite!=null){
                 icon.set(x,cy-.0106f*width,x+.0212f*width,cy+.0106f*width);
                 ink.setColor(Color.WHITE);
@@ -106,7 +120,7 @@ final class NavStrip {
                 if(focused)ink.setColorFilter(null);
             }
             ink.setColor(focused?0xff101116:Color.WHITE);
-            canvas.drawText(labels[i],x+.0268f*width,cy-(ink.ascent()+ink.descent())/2,ink);
+            canvas.drawText(labels[i],x+.0268f*width,cy+baseline,ink);
         }
     }
 }

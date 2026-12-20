@@ -16,7 +16,19 @@ final class NativePage extends View {
     private static final int WHITE=0xffffffff,INK=0xff101116;
     private static final Typeface MEDIUM=Typeface.create("sans-serif-medium",0);
     private static final Typeface LIGHT=Typeface.create("sans-serif-light",0);
+    private static final int[] STARS={141,38,282,74,410,21,499,131,589,62,691,97,794,29,1178,147};
+    private static final String[] KEY_ACTIONS={"123 / ABC","Leertaste","Ergebnisse"};
+    private static final int[] TAB_WIDTHS={125,73,82,85,113,99,168,53,98,138};
+    private static final int MARGIN=70, ROW_FONT=20, CAPTION_FONT=17;
     private final TextPaint p=new TextPaint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+    private final Rect source=new Rect();
+    private final RectF target=new RectF();
+    private final Path logo=new Path();
+    private final android.util.SparseArray<Shader> rims=new android.util.SparseArray<>();
+    private final StaticLayout[] layouts=new StaticLayout[40];
+    private final String[] layoutText=new String[layouts.length];
+    private final int[] layoutLines=new int[layouts.length];
+    private int layoutCursor;
     private final LightingColorFilter dark=new LightingColorFilter(0xff747474,0);
     private final DetailLayer art;
     private final NavStrip bar=new NavStrip();
@@ -32,6 +44,9 @@ final class NativePage extends View {
     NativePage(Context context,DetailLayer art){
         super(context);
         this.art=art;
+        logo.moveTo(6,65);logo.quadTo(14,15,50,15);logo.quadTo(86,15,94,65);
+        logo.quadTo(99,93,76,86);logo.quadTo(65,78,55,86);logo.quadTo(50,91,45,86);
+        logo.quadTo(35,78,24,86);logo.quadTo(1,93,6,65);
         setVisibility(INVISIBLE);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
     }
@@ -51,19 +66,26 @@ final class NativePage extends View {
         });
     }
     void trim(){
+        java.util.Arrays.fill(layouts,null);
+        java.util.Arrays.fill(layoutText,null);
+        rims.clear();buddy=null;
         if(!active||!model.optBoolean("apps")){skyIndex=-1;sky=null;}
     }
     void destroy(){skyIndex=-1;worker.shutdownNow();}
-    private final float[] actionEdges=new float[6],tabEdges=new float[8];
+    private final float[] actionEdges=new float[6],tabEdges=new float[TAB_WIDTHS.length];
     private int actionCount;
     int actionAt(float x){for(int i=0;i<actionCount;i++)if(x<=actionEdges[i])return i;return -1;}
-    int tabAt(float x){for(int i=0;i<8;i++)if(x<=tabEdges[i])return i;return -1;}
+    int tabAt(float x){
+        if(x<tabEdges[0]-TAB_WIDTHS[0])return -1;
+        for(int i=0;i<tabEdges.length;i++)if(x<=tabEdges[i])return i;
+        return -1;
+    }
     boolean overflow(String text){
-        font(20.2f,Typeface.DEFAULT,WHITE);p.setLetterSpacing(-.013f);
+        font(ROW_FONT,Typeface.DEFAULT,0xfff3f4f6);p.setLetterSpacing(-.013f);
         return wrap(text,653,4,1.22f).getLineCount()>3;
     }
     int copyLimit(String text){
-        font(19.84f,Typeface.DEFAULT,WHITE);
+        font(ROW_FONT,Typeface.DEFAULT,WHITE);
         return Math.max(0,wrap(text,630,1000,1.26f).getHeight()-346);
     }
     void slide(String url){
@@ -93,6 +115,17 @@ final class NativePage extends View {
         if(!entering&&mode.equals("shelf")&&next.optInt("tab")!=6&&next.optInt("tab")==model.optInt("tab")&&
            next.optBoolean("active")==model.optBoolean("active")&&next.optString("empty").equals(model.optString("empty"))&&contrast==high)return;
         if(entering||!next.optString("art").equals(model.optString("art")))slide="";
+        if(!next.has("url")){matrix=null;pairing="";}
+        if(entering||mode.equals("details")&&(!next.optBoolean("stars")||next.optBoolean("related"))){
+            animate().cancel();
+            setScaleX(1);setScaleY(1);
+            if(entering&&mode.equals("details")&&next.optBoolean("stars")&&!next.optBoolean("related")){
+                // Only animate the detail surface. Grid and cursor retain exact coordinates.
+                setScaleX(1.012f);setScaleY(1.012f);
+                animate().scaleX(1).scaleY(1).setDuration(125).start();
+            }
+        }
+        if(entering&&mode.equals("saver"))orbitStart=android.os.SystemClock.uptimeMillis();
         firstFrame|=entering;
         model=next;
         contrast=high;
@@ -140,8 +173,18 @@ final class NativePage extends View {
         fill(selected?(contrast?WHITE:0xd9ffffff):(contrast?0xe5060a13:0x20ffffff));
         c.drawRoundRect(x,y,x+w,y+h,r,r,p);
         if(!selected){
-            p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.3f);p.setColor(0x36ffffff);
-            c.drawRoundRect(x,y,x+w,y+h,r,r,p);
+            int height=Math.round(h);
+            Shader rim=rims.get(height);
+            if(rim==null){
+                rim=new LinearGradient(0,0,0,height,new int[]{0x66ffffff,0x24ffffff,0x38ffffff},
+                    null,Shader.TileMode.CLAMP);
+                rims.put(height,rim);
+            }
+            p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.3f);p.setColor(WHITE);
+            p.setShader(rim);
+            c.save();c.translate(x,y);
+            c.drawRoundRect(0,0,w,h,r,r,p);
+            c.restore();p.setShader(null);
             p.setStyle(Paint.Style.FILL);
         }
     }
@@ -154,9 +197,40 @@ final class NativePage extends View {
         c.drawText(t,x,cy-(p.ascent()+p.descent())/2,p);
     }
     private StaticLayout wrap(String s,int width,int lines,float spacing){
+        return wrap(s,width,lines,spacing,Layout.Alignment.ALIGN_NORMAL);
+    }
+    private StaticLayout wrap(String s,int width,int lines,float spacing,Layout.Alignment alignment){
+        // A bounded ring keeps text shaping off the focus path without retaining a catalog.
+        for(int i=0;i<layouts.length;i++){
+            StaticLayout cached=layouts[i];
+            if(cached==null||layoutLines[i]!=lines||cached.getWidth()!=width||cached.getAlignment()!=alignment||
+               cached.getSpacingMultiplier()!=spacing)continue;
+            TextPaint old=cached.getPaint();
+            if(old.getTextSize()==p.getTextSize()&&old.getLetterSpacing()==p.getLetterSpacing()&&
+               old.getColor()==p.getColor()&&old.getTypeface()==p.getTypeface()&&
+               s.equals(layoutText[i]))return cached;
+        }
+        StaticLayout layout=makeLayout(s,width,lines,spacing,alignment);
+        if(s.length()<=4096){
+            layouts[layoutCursor]=layout;
+            layoutText[layoutCursor]=s;
+            layoutLines[layoutCursor]=lines;
+            layoutCursor=(layoutCursor+1)%layouts.length;
+        }
+        return layout;
+    }
+    private StaticLayout makeLayout(String s,int width,int lines,float spacing,Layout.Alignment alignment){
         return StaticLayout.Builder.obtain(s,0,s.length(),new TextPaint(p),width)
+            .setAlignment(alignment)
             .setIncludePad(false).setMaxLines(lines).setLineSpacing(0,spacing)
             .setEllipsize(TextUtils.TruncateAt.END).build();
+    }
+    private StaticLayout heading(String title,int width,float size,float spacing,float letterSpacing){
+        font(size,Typeface.DEFAULT_BOLD,WHITE);p.setLetterSpacing(letterSpacing);
+        StaticLayout layout=wrap(title,width,2,spacing);
+        if(layout.getEllipsisCount(layout.getLineCount()-1)==0)return layout;
+        p.setTextSize(39);
+        return wrap(title,width,2,spacing);
     }
     private void draw(StaticLayout layout,float x,float y){
         c.save();c.translate(x,y);layout.draw(c);c.restore();
@@ -175,7 +249,8 @@ final class NativePage extends View {
         fill(WHITE);
         if(selected)p.setColorFilter(dark);
         float h=size/2;
-        c.drawBitmap(icons,new Rect(a,b,a+64,b+64),new RectF(-h,-h,h,h),p);
+        source.set(a,b,a+64,b+64);target.set(-h,-h,h,h);
+        c.drawBitmap(icons,source,target,p);
         p.setColorFilter(null);c.restore();
     }
     private void skyBackground(){
@@ -186,18 +261,13 @@ final class NativePage extends View {
         gradient(507,-92,773,812,veil,0,0,0xff071625);
         if(model.optBoolean("stars")){
             fill(0x90ffffff);
-            int[] stars={141,38,282,74,410,21,499,131,589,62,691,97,794,29,1178,147};
-            for(int i=0;i<stars.length;i+=2)c.drawCircle(stars[i],stars[i+1],1.2f,p);
+            for(int i=0;i<STARS.length;i+=2)c.drawCircle(STARS[i],STARS[i+1],1.2f,p);
         }
     }
     private void mark(){
         // mark.svg, in its original 100-unit coordinate system.
         c.save();c.translate(70,34);c.scale(.531f,.531f);
-        Path path=new Path();
-        path.moveTo(6,65);path.quadTo(14,15,50,15);path.quadTo(86,15,94,65);
-        path.quadTo(99,93,76,86);path.quadTo(65,78,55,86);path.quadTo(50,91,45,86);
-        path.quadTo(35,78,24,86);path.quadTo(1,93,6,65);
-        fill(0xff79ffcf);c.drawPath(path,p);
+        fill(0xff79ffcf);c.drawPath(logo,p);
         p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeWidth(9);fill(0xff082435);
         c.drawLine(36,47,36,57,p);c.drawLine(64,47,64,57,p);
         p.setStrokeWidth(5);fill(WHITE);c.drawLine(24,39,33,30,p);c.restore();
@@ -235,9 +305,7 @@ final class NativePage extends View {
             return;
         }
         String title=first.optString("title");
-        font(title.length()>40?40.6f:title.length()>19?49.7f:62,Typeface.DEFAULT_BOLD,WHITE);
-        p.setLetterSpacing(-.057f);
-        StaticLayout heading=wrap(title,615,2,.92f);
+        StaticLayout heading=heading(title,615,title.length()>19?50:62,.92f,-.057f);
         font(18.7f,Typeface.DEFAULT,0xffe4e9f2);
         StaticLayout summary=wrap(first.optString("synopsis"),547,3,1.15f);
         float y=262-(heading.getHeight()+summary.getHeight()+104)/2f;
@@ -283,19 +351,20 @@ final class NativePage extends View {
                 font(17,MEDIUM,WHITE);line(meta.optString(7),73,112,1135);
             }
         }else{
-            float[] widths={125,73,82,85,113,99,168,53};
-            float x=246;
-            glass(x,33,804,55,28,false);x+=4;
+            int total=0;
+            for(int width:TAB_WIDTHS)total+=width;
+            float x=640-total/2f;
+            glass(x-4,33,total+8,55,28,false);
             int tab=model.optInt("tab");
-            for(int i=0;i<8;i++){
-                float w=widths[i];
+            for(int i=0;i<TAB_WIDTHS.length;i++){
+                float w=TAB_WIDTHS[i];
                 boolean selected=tab==i&&!model.optBoolean("active");
                 if(tab==i)glass(x,38,w,45,24,selected);
                 if(i==7)icon("search",x+w/2,60,24,selected);
                 else{
                     font(18,MEDIUM,selected?INK:WHITE);
                     String text=Launcher.TABS[i];
-                    line(text,x+(w-p.measureText(text))/2,60,w);
+                    line(text,x+Math.max(6,(w-p.measureText(text))/2),60,w-12);
                 }
                 tabEdges[i]=x+=w;
             }
@@ -312,7 +381,11 @@ final class NativePage extends View {
             }
         }
         String empty=model.optString("empty");
-        font(24,MEDIUM,WHITE);line(empty,640-p.measureText(empty)/2,352,1100);
+        if(!empty.isEmpty()){
+            font(24,MEDIUM,WHITE);
+            StaticLayout message=wrap(empty,1060,3,1.15f,Layout.Alignment.ALIGN_CENTER);
+            draw(message,110,352-message.getHeight()/2f);
+        }
         String help=model.has("services")?"OK   Auswählen          ↑   Kategorien":"OK   Details        ·        ▶   Öffnen        ·        ☰   Merkliste";
         font(14,MEDIUM,WHITE);
         float w=p.measureText(help);
@@ -334,7 +407,7 @@ final class NativePage extends View {
                 float x=225+i*w,y=top+60*j;
                 boolean on=model.optInt("ky")==j&&model.optInt("kx")==i;
                 if(on)glass(x+4,y+4,w-8,52,25,true);
-                String label=j==3?new String[]{"123 / ABC","Leertaste","Ergebnisse"}[i]:row.substring(i,i+1);
+                String label=j==3?KEY_ACTIONS[i]:row.substring(i,i+1);
                 font(22,MEDIUM,on?INK:WHITE);line(label,x+(w-p.measureText(label))/2,y+30,w);
             }
         }
@@ -343,12 +416,42 @@ final class NativePage extends View {
             line(query.length()<2?"Mindestens zwei Zeichen eingeben":"Keine Treffer",420,top+296,660);
         }
     }
+    private static final float[][] ROUTE={
+        {0,65,54,8,21},{18,73,17,7,54},{37.2f,39,8,28,63},{55.2f,8,16,57,56},
+        {74.4f,10,55,59,20},{97.2f,36,63,35,10},{120,65,54,8,21}
+    };
+    private android.graphics.drawable.Drawable buddy;
+    private long orbitStart;
+    private boolean awake,orbitMotion;
+    void orbit(boolean foreground,boolean motion){
+        awake=foreground;orbitMotion=motion;
+        if(awake&&model!=null&&"saver".equals(model.optString("mode")))invalidate();
+    }
     private void saver(){
         skyBackground();c.drawColor(0x55050915);
-        float x=System.currentTimeMillis()/60000%2==0?101:789;
-        font(112,LIGHT,WHITE);line(model.optString("time"),x,320,460);
-        font(24,MEDIUM,WHITE);line(model.optString("date"),x+6,408,470);
-        if(model.optBoolean("mascot")){c.save();c.translate(x<500?828:164,277);c.scale(2,2);mark();c.restore();}
+        boolean moving=awake&&orbitMotion&&isShown()&&hasWindowFocus();
+        double elapsed=(android.os.SystemClock.uptimeMillis()-orbitStart)/1000.0;
+        float t=moving?(float)(elapsed%120):System.currentTimeMillis()/60000%2==0?0:55.2f;
+        int i=1;
+        while(ROUTE[i][0]<t)i++;
+        float[] a=ROUTE[i-1],b=ROUTE[i];
+        float f=.5f-.5f*(float)Math.cos(Math.PI*(t-a[0])/(b[0]-a[0]));
+        float x=(a[3]+(b[3]-a[3])*f)*12.8f,y=(a[4]+(b[4]-a[4])*f)*7.2f;
+        font(112,LIGHT,WHITE);line(model.optString("time"),x,y+69,460);
+        font(24,MEDIUM,WHITE);line(model.optString("date"),x+6,y+157,470);
+        if(model.optBoolean("mascot")){
+            if(buddy==null){
+                int id=getResources().getIdentifier("orbit_buddy","drawable",getContext().getPackageName());
+                buddy=getContext().getDrawable(id);
+                buddy.setBounds(0,0,243,203);
+            }
+            float hover=moving?(float)Math.cos(2*Math.PI*elapsed/11):0;
+            c.save();
+            c.translate((a[1]+(b[1]-a[1])*f)*12.8f,(a[2]+(b[2]-a[2])*f)*7.2f+9*hover);
+            c.rotate(-.5f-12.5f*hover,121.5f,101.5f);
+            buddy.draw(c);c.restore();
+        }
+        if(moving)postInvalidateDelayed(84);
     }
     private Bitmap settingsIcons;
     private String pairing="";
@@ -360,30 +463,35 @@ final class NativePage extends View {
         String title=model.optString("heading");
         if(model.optBoolean("grid")){
             if(settingsIcons==null)settingsIcons=asset("settings-ice.png");
-            glass(70,35,1140,75,38,selected<0);
+            glass(MARGIN,35,1280-2*MARGIN,75,38,selected<0);
             icon("search",113,72,29,selected<0);
             font(26,MEDIUM,selected<0?INK:WHITE);line(title,149,72,990);
             for(int i=0;i<rows.length();i++){
                 JSONObject row=rows.optJSONObject(i);
-                float x=71+i%5*230,y=126+i/5*166;
+                float x=MARGIN+i%5*230,y=126+i/5*166;
                 int id=row.optInt("id"),a=id%5*162,b=id/5*162;
                 boolean on=i==selected;
                 glass(x,y,218,154,26,on);
                 if(settingsIcons!=null){
                     fill(WHITE);
-                    c.drawBitmap(settingsIcons,new Rect(a,b,a+162,b+162),new RectF(x+70,y+8,x+148,y+86),p);
+                    source.set(a,b,a+162,b+162);target.set(x+70,y+8,x+148,y+86);
+                    c.drawBitmap(settingsIcons,source,target,p);
                 }
                 font(18,MEDIUM,on?INK:WHITE);
-                StaticLayout text=StaticLayout.Builder.obtain(row.optString("label"),0,row.optString("label").length(),new TextPaint(p),204)
-                    .setAlignment(Layout.Alignment.ALIGN_CENTER).setIncludePad(false).setMaxLines(2).setEllipsize(TextUtils.TruncateAt.END).build();
-                draw(text,x+7,y+91);
+                StaticLayout text=wrap(row.optString("label"),204,2,1.04f,Layout.Alignment.ALIGN_CENTER);
+                draw(text,x+7,y+112-text.getHeight()/2f);
             }
             return;
         }
         boolean small=model.optBoolean("quick");
-        float x=small?365:622,w=small?550:598;
+        float w=small?550:598,x=small?(1280-w)/2:1280-MARGIN-w;
         glass(x,35,w,649,38,false);
-        font(32,Typeface.DEFAULT_BOLD,WHITE);line(title,x+32,89,w-64);
+        font(32,Typeface.DEFAULT_BOLD,WHITE);
+        if(p.measureText(title)>w-68){
+            p.setTextSize(25);
+            StaticLayout heading=wrap(title,(int)w-68,2,1.04f);
+            draw(heading,x+34,81-heading.getHeight()/2f);
+        }else line(title,x+34,81,w-68);
         int start=Math.max(0,selected-7);
         for(int i=start;i<Math.min(start+8,rows.length());i++){
             JSONObject row=rows.optJSONObject(i);boolean on=i==selected;
@@ -393,16 +501,23 @@ final class NativePage extends View {
             font(18,MEDIUM,on?INK:0xff94ffde);
             float width=Math.min(220,p.measureText(value));
             line(value,x+w-37-width,y+28,width+2);
-            font(21,MEDIUM,on?INK:WHITE);
-            line(row.optString("label"),x+36,y+28,w-84-width);
+            font(ROW_FONT,MEDIUM,on?INK:WHITE);
+            String label=row.optString("label");
+            if(p.measureText(label)>w-84-width){
+                p.setTextSize(CAPTION_FONT);
+                StaticLayout copy=wrap(label,(int)(w-84-width),2,1.04f);
+                draw(copy,x+36,y+28-copy.getHeight()/2f);
+            }else line(label,x+36,y+28,w-84-width);
         }
-        font(17,Typeface.DEFAULT,WHITE);
+        font(CAPTION_FONT,Typeface.DEFAULT,WHITE);
         draw(wrap(model.optString("hint"),(int)w-68,3,1.13f),x+34,612);
         if(!small){
             font(26,MEDIUM,WHITE);
             String url=model.optString("url");
             if(!url.equals(pairing)){pairing=url;matrix=new PairCode().encode(url);}
-            draw(wrap(model.optString("description"),485,12,1.2f),73,matrix==null?187:405);
+            // A panel can contain a pairing PIN or backup code. Never retain it in the layout cache.
+            draw(makeLayout(model.optString("description"),485,matrix==null?12:7,1.2f,
+                Layout.Alignment.ALIGN_NORMAL),MARGIN,matrix==null?187:405);
             if(matrix!=null){
                 fill(WHITE);c.drawRect(115,63,412,360,p);fill(Color.BLACK);
                 for(int j=0;j<25;j++)for(int i=0;i<25;i++)if(matrix[j][i])
@@ -411,7 +526,7 @@ final class NativePage extends View {
         }
     }
     private void background(boolean related){
-        Bitmap b=art.extra(extra);
+        Bitmap b=art.extra(extra,!related&&!slide.isEmpty());
         if(b==null&&!related){
             b=art.current(model.optString("art"));
             if(b==null&&art.failed(model.optString("art")))auxiliary(model.optString("poster"));
@@ -423,8 +538,9 @@ final class NativePage extends View {
             float x=1280-w+(w-bw)/2,y=(h-bh)*(related?.30f:.25f);
             fill(WHITE);
             c.save();c.clipRect(1280-w,0,1280,h);
-            if(b.getHeight()>b.getWidth())c.drawBitmap(b,null,new RectF(896,42,1165,446),p);
-            else c.drawBitmap(b,null,new RectF(x,y,x+bw,y+bh),p);
+            if(b.getHeight()>b.getWidth())target.set(896,42,1165,446);
+            else target.set(x,y,x+bw,y+bh);
+            c.drawBitmap(b,null,target,p);
             c.restore();
         }
         if(related){
@@ -442,7 +558,7 @@ final class NativePage extends View {
         glass(70,40,53,47,24,row==0);
         icon("back",97,63,23,row==0);
         String title=model.optString("title"),summary=model.optString("summary");
-        font(20.2f,Typeface.DEFAULT,0xfff3f4f6);p.setLetterSpacing(-.013f);
+        font(ROW_FONT,Typeface.DEFAULT,0xfff3f4f6);p.setLetterSpacing(-.013f);
         StaticLayout copy=wrap(summary,653,3,1.22f);
         float bottom=385;
         if(!summary.isEmpty()){
@@ -450,8 +566,7 @@ final class NativePage extends View {
             draw(copy,70,bottom);
             bottom-=13;
         }
-        font(title.length()>35?50:64.6f,Typeface.DEFAULT_BOLD,WHITE);p.setLetterSpacing(-.047f);
-        StaticLayout heading=wrap(title,755,2,.91f);
+        StaticLayout heading=heading(title,755,title.length()>35?50:64,.91f,-.047f);
         bottom-=heading.getHeight();
         draw(heading,68,bottom);
         float y=bottom-22,x=70;
@@ -520,13 +635,19 @@ final class NativePage extends View {
     private void sheet(int index){
         c.drawColor(0x70030614);
         String text=model.optString("copy");
-        font(19.84f,Typeface.DEFAULT,WHITE);
+        font(ROW_FONT,Typeface.DEFAULT,WHITE);
         StaticLayout copy=wrap(text,630,1000,1.26f);
         float height=Math.min(346,copy.getHeight());
         float h=text.isEmpty()?201:height+201,y=(720-h)/2;
         fill(0xe3262830);c.drawRoundRect(288,y,992,y+h,27,27,p);
         glass(288,y,704,h,27,false);
-        font(27.8f,Typeface.DEFAULT_BOLD,WHITE);line(model.optString("sheet"),325,y+48,630);
+        font(28,Typeface.DEFAULT_BOLD,WHITE);
+        String title=model.optString("sheet");
+        if(p.measureText(title)>630){
+            p.setTextSize(23);
+            StaticLayout heading=wrap(title,630,2,1.04f);
+            draw(heading,325,y+43-heading.getHeight()/2f);
+        }else line(title,325,y+48,630);
         if(!text.isEmpty()){
             c.save();c.clipRect(325,y+85,957,y+85+height);
             float offset=Math.min(copy.getHeight()-height,(float)model.optDouble("scroll",0)*1280);

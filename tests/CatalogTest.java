@@ -34,6 +34,8 @@ public class CatalogTest extends Activity {
         index.close();
         check(index.find(scope,"uberm",true).contains("Übermorgen"),"reopen");
         check(index.find(scope,"strass",true).contains("Straße"),"folding");
+        check(index.find(scope,"strase",true).contains("Straße"),"typo fallback");
+        check(index.find(scope,"unbekannt",true).equals("[]"),"no unrelated hits");
         check(index.find("","strass",true).equals("[]"),"filters");
         check(index.update(scope,"movies",two,stamp+1)==0,"unchanged");
         String one=new JSONArray().put(item(2,"Wüste")).toString();
@@ -42,7 +44,12 @@ public class CatalogTest extends Activity {
         check(index.find(scope,"uber",true).equals("[]")&&index.find(scope,"strass",true).equals("[]"),"old terms");
         index.update(scope,"popular",one,stamp+3);
         check(new JSONArray(index.find(scope,"wus dra",true)).length()==1,"deduplication and genres");
-        index.update("old","popular",one,stamp-73*3600000L);
+        index.update("offline","popular",one,stamp-96*3600000L);
+        check(index.find("offline","wus",true).contains("Wüste"),"offline availability");
+        String metadata=new JSONArray().put(item(2,"Wüste").put("rating",8)).toString();
+        check(index.update("offline","popular",metadata,stamp)==1,"metadata update");
+        check(new JSONArray(index.find("offline","wus",true)).getJSONObject(0).getInt("rating")==8,"updated rating");
+        index.update("old","popular",one,stamp-169*3600000L);
         check(index.find("old","wus",true).equals("[]"),"expiration");
         index.clear();
         check(index.find(scope,"wus",true).equals("[]"),"clear");
@@ -58,7 +65,8 @@ public class CatalogTest extends Activity {
             }
             index.update("","cat"+batch,list.toString(),stamp+batch);
         }
-        for(String q:new String[]{"planet","planet dra","sterne","der pla","planet 2","unbekannt"}){
+        check(new JSONArray(index.find("","planet",true)).length()==15,"three local rows");
+        for(String q:new String[]{"planet","planet dra","sterne","der pla","planet 2","plnaet","unbekannt"}){
             char[] expected=CatalogRank.rank(titles,q,false),actual=CatalogRank.rank(titles,q,true);
             for(int i=0;i<titles.size();i++)check(expected[i]==actual[i],"score");
             check(index.find("",q,false).equals(index.find("",q,true)),"order");

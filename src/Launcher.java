@@ -44,8 +44,8 @@ final class Launcher {
         for(int i=0;i<a.length();i++)if(key.equals(key(a.optJSONObject(i))))return i;
         return -1;
     }
-    private static final String[] CATEGORIES={"popular","new","movies","shows","saved","personal","services"};
-    static final String[] TABS={"Entdecken","Neu","Filme","Serien","Merkliste","Für dich","Meine Dienste","Suche"};
+    private static final String[] CATEGORIES={"popular","new","movies","shows","saved","personal","services","search","recent","new"};
+    static final String[] TABS={"Entdecken","Neu","Filme","Serien","Merkliste","Für dich","Meine Dienste","Suche","Verlauf","Neu bei mir"};
     static final String[] CODES={"nfx","prv","dnp","wow","atv","pmp","hbo","rtl","joy","ard","zdf","crn","mgn","mubi","ytp"};
     static final String[] SERVICES={"Netflix","Prime Video","Disney+","WOW","Apple TV+","Paramount+","HBO Max","RTL+","Joyn","ARD","ZDF","Crunchyroll","MagentaTV","MUBI","YouTube Premium"};
     static final String[] HOME={"Suche","Merkliste","Apps","Cast","Einstellungen"};
@@ -63,11 +63,20 @@ final class Launcher {
     final List<JSONObject> all=new ArrayList<>();
     private final Map<String,JSONArray> catalog=new LinkedHashMap<>();
     private final Map<Integer,String> requests=new HashMap<>();
-    private final int[] positions=new int[7];
+    private final int[] positions=new int[TABS.length];
     private final Deque<Title> history=new ArrayDeque<>();
     private final Panels panels;
     private JSONArray apps=new JSONArray(),titles=new JSONArray(),results=new JSONArray(),list=new JSONArray();
-    private JSONArray bound;
+    private JSONArray bound,homeBar,appBar,recent;
+    private int windowStart,windowEnd,refreshIndex,heat;
+    private long refreshAt;
+    private boolean recentDirty;
+    private final Runnable persistRecent=this::writeRecent;
+    private void writeRecent(){
+        if(!recentDirty)return;
+        host.getPreferences(0).edit().putString("recent",recent.toString()).apply();
+        recentDirty=false;
+    }
     private boolean searchTab;
     private int tab,appIndex,index,nav=-1,hero,session,serial,gridKind,top=-1,queryId,scene,pressure;
     private boolean running,browsing,online,failed,keyboard,numbers,lower;
@@ -96,7 +105,7 @@ final class Launcher {
     void start(Bundle state){
         rotate();
         if(state!=null){
-            screen=state.getString("screen","home");tab=limit(state.getInt("tab"),7);
+            screen=state.getString("screen","home");tab=limit(state.getInt("tab"),TABS.length);if(tab==7)tab=0;
             index=positions[tab]=state.getInt("index");
             restoreApp=state.getString("app","");
         }
@@ -112,13 +121,14 @@ final class Launcher {
         if(apps.length()>0)state.putString("app",apps.optJSONObject(appIndex).optString("id"));
     }
     void pause(){
-        running=false;
+        running=false;page.orbit(false,false);
+        page.removeCallbacks(persistRecent);writeRecent();
         lastImage="";page.removeCallbacks(idle);page.removeCallbacks(tick);page.removeCallbacks(cycle);
         page.removeCallbacks(loadSearch);page.removeCallbacks(preload);
         panels.pause();bridge.cancelTrailer();
     }
     void resume(boolean returning,boolean rotate){
-        running=true;
+        running=true;page.orbit(true,motion&&!lite&&pressure==0&&heat==0);
         if(rotate)rotate();
         if(returning)home();
         else {bound=null;render();}
@@ -131,15 +141,17 @@ final class Launcher {
         bridge.cancelSearch();screen="home";render();
     }
     void saveConfig(){
-        bridge.save(cfg.toString());quality(pressure,0);
+        bridge.save(cfg.toString());quality(pressure,heat);
     }
     void quality(int load,int thermal){
         String mode=cfg.optString("profile","balanced");
-        pressure=load;
+        pressure=load;heat=thermal;
         int n=Math.max(thermal,"balanced".equals(mode)?load:"ultra".equals(mode)?0:"eco".equals(mode)?3:2);
         motion=cfg.optBoolean("motion",true)&&n<2;
         lite=cfg.optBoolean("lite")||mode.equals("eco");
-        posters.pressure(lite||thermal>=2||mode.equals("performance"));
+        focus.motion(motion);
+        page.orbit(running,motion&&!lite&&pressure==0&&heat==0);
+        posters.pressure(lite||n>=2||mode.equals("performance"));
     }
     boolean motion=true,lite;
     void trim(){bound=null;catalog.keySet().removeIf(k->!k.equals("popular")&&!k.equals(CATEGORIES[tab]));}
@@ -150,10 +162,20 @@ final class Launcher {
     private final Runnable idle=new Runnable(){public void run(){if(running&&!panels.active())saver();}};
     private final Runnable tick=new Runnable(){public void run(){
         if(!running)return;
-        if(screen.equals("saver")||screen.equals("apps")&&System.currentTimeMillis()/60000!=minute)render();
-        panels.tick();page.postDelayed(this,1000);
+        if((screen.equals("saver")||screen.equals("apps"))&&System.currentTimeMillis()/60000!=minute)render();
+        panels.tick();
+        if(!lite&&pressure==0&&heat==0&&screen.equals("home")&&!panels.active()&&
+           requests.isEmpty()&&android.os.SystemClock.elapsedRealtime()>=refreshAt){
+            String name=CATEGORIES[refreshIndex];
+            requests.put(++serial,name);
+            bridge.browse(name,services.toString(),serial);
+            refreshIndex=(refreshIndex+1)%4;
+            refreshAt=android.os.SystemClock.elapsedRealtime()+(refreshIndex==0?1800000:12000);
+        }
+        page.postDelayed(this,1000);
     }};
-    private long minute;
+    private long minute=-1;
+    private String clockText,calendarText,daylight;
     private void activity(){
         page.removeCallbacks(idle);
         int minutes=cfg.optInt("delay",2);
@@ -165,7 +187,7 @@ final class Launcher {
     private void load(){
         requests.clear();catalog.clear();titles=new JSONArray();failed=false;
         int id=++serial;requests.put(id,"popular");
-        bridge.initial(services.toString(),id);
+        refreshIndex=1;refreshAt=android.os.SystemClock.elapsedRealtime()+12000;
         bridge.browse("popular",services.toString(),id);
         if(screen.equals("shelf"))category();
     }
@@ -176,10 +198,23 @@ final class Launcher {
     }
     void result(String source,int id,JSONArray items,boolean interim){
         if(source.equals("index")||source.equals("SearchUI")){
-            if(id!=queryId||interim&&online||!keyboard&&results.length()>0)return;
-            if(!interim)online=true;
-            if(items.length()>0||results.length()==0)results=items;
-            if(screen.equals("search")){index=limit(index,results.length());render();}
+            if(id!=queryId||!screen.equals("search")||interim&&online)return;
+            if(!interim)online=items.length()>0;
+            if(items.length()==0)return;
+            if(results.length()==0)results=items;
+            else{
+                // Preserve local hits and the cursor while online matches arrive.
+                JSONArray merged=new JSONArray();
+                for(int i=0;i<results.length();i++)merged.put(results.opt(i));
+                for(int i=0;i<items.length();i++){
+                    JSONObject o=items.optJSONObject(i);
+                    int at=index(merged,key(o));
+                    if(at<0)merged.put(o);
+                    else if(!interim)try{merged.put(at,o);}catch(JSONException ignored){}
+                }
+                results=merged;
+            }
+            index=limit(index,results.length());render();
             return;
         }
         String name=requests.get(id);
@@ -197,8 +232,9 @@ final class Launcher {
             art.home(++serial,urls);
             if(!interim&&!failed)bridge.storeHome(services.toString(),first.toString());
         }
-        if(screen.equals("shelf")&&(CATEGORIES[tab].equals(name)||tab==5)&&(!browsing||list.length()==0))category();
-        if(screen.equals("home")||screen.equals("shelf"))render();
+        if(screen.equals("shelf")&&(CATEGORIES[tab].equals(name)||tab==5)&&(!browsing||list.length()==0)){
+            category();render();
+        }else if(screen.equals("home")&&name.equals("popular"))render();
     }
     private int order(JSONObject app){
         JSONArray chosen=array(cfg,"order");
@@ -270,20 +306,25 @@ final class Launcher {
     private String rows(JSONArray a,int kind,int start,int end){
         StringBuilder b=new StringBuilder();
         for(int i=start;i<Math.min(end,a.length());i++){
-            JSONObject o=a.optJSONObject(i);if(i>start)b.append('\n');
+            if(i>start)b.append('\n');
+            // PosterRow.window understands an empty line as retained metadata.
+            if(a==bound&&kind==gridKind&&i>=windowStart&&i<windowEnd)continue;
+            JSONObject o=a.optJSONObject(i);
             b.append(kind==APPS?arr(o.optString("id"),o.optString("name"),o.has("banner"),o.optString("revision")):describe(o));
         }
         return b.toString();
     }
     private boolean contrast(){return cfg.optBoolean("contrast");}
     private void release(){
-        focus.clear();posters.setTranslationY(0);bound=null;gridKind=0;top=-1;
+        focus.clear();posters.setTranslationY(0);bound=null;gridKind=0;top=-1;windowStart=windowEnd=0;
     }
     private void grid(int kind,JSONArray a,int selected){
         if(a.length()==0){release();return;}
         boolean isApp=kind==APPS,related=kind==RELATED,search=kind==SEARCH;
         if(bound!=a||gridKind!=kind||!focus.hasCards()){
-            release();session=++serial;bound=a;gridKind=kind;
+            if(!(isApp&&bound==a&&gridKind==kind&&focus.keepsApps())){
+                release();session=++serial;bound=a;gridKind=kind;
+            }
             float w=isApp?.1672f:related?.166f:.165f,h=isApp?.094f:related?.249f:.2475f;
             float scale=isApp?1.073f:1.043f;
             float x=isApp||related?.055f:search?.0575f:.0567f;
@@ -297,11 +338,54 @@ final class Launcher {
             boolean reverse=next<top;top=next;
             int left=related?3:reverse?15:5;
             int start=Math.max(0,top-left);
-            posters.window(session,start,top,rows(a,kind,start,top+(related?8:30-left)),lite,!lite,focus.measure);
+            int end=Math.min(a.length(),top+(related?8:30-left));
+            posters.window(session,start,top,rows(a,kind,start,end),lite,!lite,focus.measure);
+            windowStart=start;windowEnd=end;
         }
     }
+    private JSONArray recent(){
+        if(recent==null){
+            try{recent=new JSONArray(host.getPreferences(0).getString("recent","[]"));}
+            catch(JSONException invalid){recent=new JSONArray();}
+        }
+        return recent;
+    }
+    void clearRecent(){
+        recent=new JSONArray();recentDirty=true;page.removeCallbacks(persistRecent);writeRecent();
+        if(tab==8){positions[8]=0;if(screen.equals("shelf"))category();}
+    }
+    private void remember(JSONObject item){
+        JSONArray old=recent(),next=arr(item);
+        String id=key(item);
+        for(int i=0;i<old.length()&&next.length()<20;i++){
+            JSONObject o=old.optJSONObject(i);
+            if(o!=null&&!id.equals(key(o)))next.put(o);
+        }
+        recent=next;recentDirty=true;
+        page.removeCallbacks(persistRecent);page.postDelayed(persistRecent,900);
+    }
+    private JSONArray serviceReleases(){
+        JSONArray out=new JSONArray();
+        if(services.length()==0)return out;
+        fetch("new");JSONArray all=catalog.get("new");
+        if(all==null)return out;
+        for(int i=0;i<all.length();i++){
+            JSONObject film=all.optJSONObject(i);
+            JSONArray offers=film.optJSONArray("offers");
+            if(offers==null)continue;
+            for(int j=0;j<offers.length();j++){
+                JSONObject o=offers.optJSONObject(j);
+                if(find(services,o.optString("provider"))>=0&&!"Kaufen".equals(o.optString("kind"))&&!"Leihen".equals(o.optString("kind"))){
+                    out.put(film);break;
+                }
+            }
+        }
+        return out;
+    }
     private void category(){
-        if(tab==4)list=watch;
+        if(tab==8)list=recent();
+        else if(tab==9)list=serviceReleases();
+        else if(tab==4)list=watch;
         else if(tab==5){
             if(scores.length()==0){list=new JSONArray();index=0;return;}
             for(int i=0;i<4;i++)fetch(CATEGORIES[i]);
@@ -351,7 +435,11 @@ final class Launcher {
         if(screen.equals("details")){
             if(title.item==item)return;
             history.push(title);if(history.size()>8)history.removeLast();
-        }else prior=screen;
+        }else{
+            prior=screen;
+            if(screen.equals("shelf")&&tab!=6)positions[tab]=index;
+        }
+        remember(item);
         title=new Title(item);title.offers=offers(item);
         screen="details";showTitle();
     }
@@ -442,7 +530,11 @@ final class Launcher {
         if(k==4&&t.y!=3||k==23&&t.y==0){
             if(history.isEmpty()){
                 bridge.cancelTrailer();screen=prior;title=null;detail.show(0,"");
-                if(screen.equals("shelf"))category();
+                if(screen.equals("shelf")){
+                    category();
+                    int restored=index(list,key(o));
+                    if(restored>=0)index=positions[tab]=restored;
+                }
             }else{title=history.pop();showTitle();}
             return;
         }
@@ -500,6 +592,11 @@ final class Launcher {
         bridge.cancelSearch();queryId=++serial;online=false;results=new JSONArray();
         page.removeCallbacks(loadSearch);
         if(query.trim().length()>=2){
+            String term=query.trim().toLowerCase(Locale.GERMAN);
+            for(int i=0;i<watch.length()&&results.length()<5;i++){
+                JSONObject item=watch.optJSONObject(i);
+                if(item.optString("title").toLowerCase(Locale.GERMAN).contains(term))results.put(item);
+            }
             bridge.localTitles(query,services.toString(),queryId);
             page.postDelayed(loadSearch,260);
         }
@@ -542,13 +639,13 @@ final class Launcher {
         if(k==4){home();return;}
         if(!browsing){
             if(k==21||k==22){
-                int n=((searchTab?7:tab)+(k==21?7:1))%8;
+                int n=GridNavigation.next(NAV,searchTab?7:tab,TABS.length,k);
                 searchTab=n==7;
                 if(searchTab)return;
                 tab=n;category();
             }
-            if(searchTab&&k==23){search("");return;}
-            if(k==20||k==23){searchTab=false;browsing=true;}
+            if(searchTab&&(k==23||k==20)){search("");return;}
+            if((k==20||k==23)&&(tab==6||list.length()>0)){searchTab=false;browsing=true;}
             return;
         }
         if(tab!=6){browseKey(k,list,false);return;}
@@ -562,8 +659,7 @@ final class Launcher {
         }
     }
     private void navigation(int k,boolean app){
-        int n=app?4:5;
-        if(k==21||k==22)nav=(nav+(k==21?n-1:1))%n;
+        if(k==21||k==22)nav=GridNavigation.next(NAV,nav,(app?APP:HOME).length,k);
         if(k==20&&(!app||apps.length()>0))nav=-1;
         if(k!=23)return;
         switch((app?APP:HOME)[nav]){
@@ -590,11 +686,44 @@ final class Launcher {
             case 4:trailer(o);break;
         }
     }
+    // The static page, clock and grid stay bound during ordinary D-pad moves.
+    private boolean moveFocus(int k){
+        boolean app=screen.equals("apps");
+        if(nav>=0&&(app||screen.equals("home"))&&(k==21||k==22)){
+            String[] labels=app?APP:HOME;
+            int next=GridNavigation.next(NAV,nav,labels.length,k);
+            if(!focus.moveNav(next,labels.length))return false;
+            nav=next;page.setContentDescription(labels[next]);
+            return true;
+        }
+        boolean shelf=screen.equals("shelf")&&browsing&&tab!=6;
+        if(!shelf&&(!app||nav>=0))return false;
+        int kind=app?APPS:POSTERS;
+        JSONArray items=app?apps:list;
+        if(bound!=items||gridKind!=kind||!focus.hasCards()||items.length()==0)return false;
+        int old=app?appIndex:index;
+        int next=GridNavigation.next(old,items.length(),k);
+        if(next<0)return false;
+        if(next==old)return true;
+        JSONObject item=items.optJSONObject(next);
+        if(app)appIndex=next;
+        else{
+            index=positions[tab]=next;
+            anticipated=next+(next-old);
+            background(item.optString("backdrop"));
+            page.removeCallbacks(preload);
+            if(!lite)page.postDelayed(preload,180);
+        }
+        grid(kind,items,next);
+        page.setContentDescription(item.optString(app?"name":"title"));
+        return true;
+    }
     void input(int k,String text){
         if(!running)return;
         activity();
         if(screen.equals("saver")){screen=beforeSaver;activity();render();return;}
         if(panels.active()){panels.input(k,text);render();return;}
+        if(text==null&&k>=19&&k<=22&&moveFocus(k))return;
         JSONObject o=current();
         if(text!=null){
             if(!screen.equals("search")){home();query="";}
@@ -629,7 +758,7 @@ final class Launcher {
         render();
     }
     private String beforeSaver="home";
-    private int sceneIndex;
+    private int sceneIndex,anticipated=-1;
     private void background(String url){
         if(url.equals(lastImage)&&!url.isEmpty())return;
         lastImage=url;sceneIndex=0;
@@ -648,17 +777,26 @@ final class Launcher {
         page.postDelayed(this,8000);
     }};
     private final Runnable preload=new Runnable(){public void run(){
-        if(!running||panels.active()||lite)return;
+        if(!running||panels.active()||lite||pressure>=2||heat>=2||"performance".equals(cfg.optString("profile")))return;
         if(screen.equals("home")){
             page.sky(scene);
-            if(titles.length()>0)posters.warm(rows(titles,POSTERS,0,15));
-            if(apps.length()>0)posters.warmApps(rows(apps,APPS,0,10));
+            int film=GridNavigation.first(POSTERS,limit(positions[0],titles.length()),titles.length());
+            int app=GridNavigation.first(APPS,limit(appIndex,apps.length()),apps.length());
+            if(apps.length()>0&&nav==2)posters.warmApps(rows(apps,APPS,app,app+10));
+            if(titles.length()>0)posters.warm(rows(titles,POSTERS,film,film+15));
+            if(apps.length()>0&&nav!=2)posters.warmApps(rows(apps,APPS,app,app+10));
         }
         JSONObject o=current();
         if(o!=null&&!screen.equals("details")&&!o.optString("backdrop").isEmpty())
             detail.show(-(++serial),o.optString("backdrop"));
+        if(screen.equals("shelf")&&browsing&&pressure==0&&heat==0&&anticipated>=0){
+            JSONObject next=list.optJSONObject(anticipated);
+            if(next!=null&&!next.optString("backdrop").isEmpty())posters.anticipate(next.optString("backdrop"));
+        }
     }};
     private JSONArray bar(boolean app){
+        JSONArray cached=app?appBar:homeBar;
+        if(cached!=null)return cached;
         JSONArray a=new JSONArray();
         String[] names=app?APP:HOME;
         float[] widths=app?new float[]{137,120,128,173}:new float[]{113,132,100,98,173};
@@ -668,21 +806,30 @@ final class Launcher {
             a.put(arr(x/1280,37f/1280,widths[i]/1280,45f/1280,names[i],app?i+4:i==4?7:i));
             x+=widths[i];
         }
+        if(app)appBar=a;else homeBar=a;
         return a;
     }
     void render(){
         if(!running)return;
-        if(panels.active()){release();panels.render();return;}
-        page.removeCallbacks(preload);
+        if(panels.active()){
+            page.removeCallbacks(preload);page.removeCallbacks(cycle);lastImage="";
+            release();panels.render();return;
+        }
+        page.removeCallbacks(preload);anticipated=-1;
         art.hero(screen.equals("home"));
         JSONObject m=obj("mode",screen,"scene",scene,"stars",motion,"mascot",cfg.optBoolean("mascot",true));
         JSONObject selected=current();
         if(screen.equals("apps")||screen.equals("saver")){
-            Date now=new Date();
-            minute=now.getTime()/60000;
-            put(m,"time",new SimpleDateFormat("HH:mm",Locale.GERMAN).format(now));
-            put(m,"date",new SimpleDateFormat("EEEE, d. MMMM",Locale.GERMAN).format(now));
-            put(m,"light",Calendar.getInstance().get(Calendar.HOUR_OF_DAY)<6?"night":"day");
+            long now=System.currentTimeMillis();
+            if(minute!=now/60000){
+                minute=now/60000;
+                Date date=new Date(now);
+                clockText=new SimpleDateFormat("HH:mm",Locale.GERMAN).format(date);
+                calendarText=new SimpleDateFormat("EEEE, d. MMMM",Locale.GERMAN).format(date);
+                int hour=Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+                daylight=hour<5?"night":hour<9?"dawn":hour<17?"day":hour<21?"dusk":"night";
+            }
+            put(m,"time",clockText);put(m,"date",calendarText);put(m,"light",daylight);
         }
         if(screen.equals("home")||screen.equals("apps")){
             boolean app=screen.equals("apps");
@@ -702,7 +849,7 @@ final class Launcher {
             }
             if(nav>=0)focus.topNav(nav,cells.toString(),motion,contrast(),app&&apps.length()>0);
         }else if(screen.equals("details")){
-            m=details();put(m,"mode","details");
+            m=details();put(m,"mode","details");put(m,"stars",motion);
             if(title.y==3)grid(RELATED,title.similar,title.related);else release();
             background("");
         }else if(screen.equals("shelf")||screen.equals("search")){
@@ -726,7 +873,9 @@ final class Launcher {
                     else{posters.highlight(true);focus.tabs(false);}
                     if(search)put(m,"meta",describe(item));
                 }else{
-                    release();put(m,"empty",!search&&tab==4?"Deine Merkliste ist leer.":!search&&tab==5&&scores.length()==0?"Bewerte Titel für persönliche Empfehlungen.":requests.isEmpty()?"Keine Titel verfügbar.":"");
+                    release();put(m,"empty",!search&&tab==8?"Hier erscheinen deine zuletzt geöffneten Filmdetails.":
+                        !search&&tab==9&&services.length()==0?"Wähle zuerst deine Streamingdienste unter „Meine Dienste“ aus.":
+                        !search&&tab==4?"Deine Merkliste ist leer.":!search&&tab==5&&scores.length()==0?"Bewerte Titel für persönliche Empfehlungen.":requests.isEmpty()?"Keine Titel verfügbar.":"");
                 }
             }
         }else release();
@@ -734,7 +883,7 @@ final class Launcher {
         if(selected!=null)page.setContentDescription(selected.optString("title"));
         else if(screen.equals("apps")&&nav<0&&apps.length()>0)page.setContentDescription(apps.optJSONObject(appIndex).optString("name"));
         else page.setContentDescription(nav>=0&&nav<(screen.equals("apps")?APP:HOME).length?(screen.equals("apps")?APP:HOME)[nav]:screen);
-        if(!screen.equals("details"))page.postDelayed(preload,350);
+        if(!lite&&!screen.equals("details")&&!screen.equals("apps")&&!screen.equals("saver"))page.postDelayed(preload,350);
     }
     void tap(float x,float y){
         if(panels.active()){panels.tap(x,y);render();return;}

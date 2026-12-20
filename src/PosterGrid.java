@@ -19,7 +19,7 @@ final class PosterGrid {
     private int id,count,top,width,kind,visible=10;
     private boolean active,motion,measure;
     private long started,slide,lastMove;
-    private float distance;
+    private float distance,duration=96f;
 
     PosterGrid(PosterRow owner){this.owner=owner;}
     void clear(){
@@ -34,7 +34,7 @@ final class PosterGrid {
         kind=type;
         visible=kind==GridNavigation.RELATED?5:10;
         count=size;motion=animate&&(type==GridNavigation.POSTERS||type==GridNavigation.SEARCH);
-        if(!animate)slide=0;
+        if(!motion)slide=0;
     }
     void begin(int token,boolean log){
         measure=log;
@@ -86,24 +86,26 @@ final class PosterGrid {
     }
     private float offset(long now){
         if(slide==0)return 0;
-        float remaining=Math.max(0,1-(now-slide)/96f);
+        float remaining=Math.max(0,1-(now-slide)/duration);
         if(remaining==0)slide=0;
         return distance*remaining*remaining*(3-2*remaining);
     }
     void select(int selected){
         int next=GridNavigation.first(kind,selected,count);
         long now=SystemClock.uptimeMillis();
-        boolean repeat=now-lastMove<155;
-        lastMove=now;
         if(next!=top){
+            long interval=now-lastMove;
+            lastMove=now;
             int delta=(next-top)/COLS;
-            boolean glide=active&&motion&&(!repeat||slide!=0&&delta*distance<0)&&Math.abs(delta)==1&&complete(next)&&complete(top);
-            distance=Math.max(-1.25f,Math.min(1.25f,delta+offset(now)));
+            // Start reversals at the current pixel offset. Shorten repeated
+            // scrolls to finish before the next key, without queuing motion.
+            float previous=offset(now);
+            boolean glide=active&&motion&&Math.abs(delta)==1&&
+                (interval>=55||delta*previous<0)&&complete(next)&&complete(top);
+            distance=Math.max(-1.25f,Math.min(1.25f,delta+previous));
+            duration=Math.min(96f,Math.max(40f,interval-16f));
             slide=glide?now:0;
             top=next;started=now;
-            owner.invalidate();
-        }else if(slide!=0&&repeat&&now-slide>80){
-            slide=0;
             owner.invalidate();
         }
     }
@@ -112,13 +114,12 @@ final class PosterGrid {
         if(old!=null&&(old.image==image||image==null))return;
         tiles.put(index,new Tile(image,label));
         if(index>=top&&index<top+visible){
-            if(active)owner.refreshSelection();
+            if(active&&index==owner.selectedIndex()&&slide==0)owner.refreshSelection();
             owner.invalidate();
         }
     }
     void draw(Canvas canvas,Paint paint,RectF box){
         if(id==0)return;
-        boolean full=complete(top);
         // Never block the first usable row on the slowest network request.
         if(!active&&tiles.get(owner.selectedIndex())==null&&(kind==GridNavigation.APPS||tiles.get(top)==null))return;
         int w=owner.getWidth();
@@ -133,13 +134,18 @@ final class PosterGrid {
         boolean moving=slide!=0;
         float shift=offset(now);
         canvas.save();
-        if(vertical)canvas.clipRect(0,(search?.10f:.1505f)*w,w,.517f*w);
+        float clipTop=(search?.10f:.1505f)*w,clipBottom=.517f*w;
+        if(vertical)canvas.clipRect(0,clipTop,w,clipBottom);
         int start=shift>0?Math.max(0,top-5):top;
         int end=Math.min(count,top+visible+(shift<0?5:0));
         int images=0;
         for(int i=start;i<end;i++){
             owner.bounds(box,i,false);
-            if(vertical)box.offset(0,(GridNavigation.relativeRow(i,top)+shift)*.266f*w);
+            if(vertical){
+                box.offset(0,(GridNavigation.relativeRow(i,top)+shift)*.266f*w);
+                if(!measure&&box.bottom<=clipTop)continue;
+                if(!measure&&box.top>=clipBottom)break;
+            }
             Tile tile=tiles.get(i);
             if(tile!=null&&tile.image!=null){
                 canvas.drawBitmap(tile.image,null,box,paint);
@@ -162,7 +168,7 @@ final class PosterGrid {
         if(!active){active=true;owner.presented(id);owner.refreshSelection();}
         else if(moving&&slide==0)owner.refreshSelection();
         if(slide!=0)owner.postInvalidateOnAnimation();
-        if(measure&&started!=0&&full&&slide==0){
+        if(measure&&started!=0&&slide==0&&complete(top)){
             android.util.Log.i("SchleimGrid","kind="+kind+" top="+top+" images="+images+"/"+Math.min(visible,count-top)
                 +" settled_ms="+(now-started));
             started=0;

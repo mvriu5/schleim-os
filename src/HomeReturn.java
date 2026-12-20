@@ -61,7 +61,9 @@ public final class HomeReturn extends AccessibilityService {
         if (!window.equals(LAUNCHER+".ui.HomeActivity_vNext") &&
                 !window.equals(LAUNCHER+".ui.HomeActivity")) return;
         long now=SystemClock.elapsedRealtime();
-        if (now<skipUntil || now<pendingUntil || now-event.getEventTime()>1500 || !enabled(this)) return;
+        // Event timestamps exclude deep sleep, unlike our elapsed-time deadlines.
+        if (now<skipUntil || now<pendingUntil ||
+                SystemClock.uptimeMillis()-event.getEventTime()>1500 || !enabled(this)) return;
         pendingUntil=now+8000L;
         if (resumeHome()) return;
         try {

@@ -17,7 +17,13 @@ final class DetailLayer {
         int token;
         String pending,url;
         Bitmap image;
-        void drop(){generation++;token=0;pending=url=null;image=null;}
+        Runnable task;
+        void cancel(){
+            generation++;
+            if(task!=null)workers.remove(task);
+            task=null;pending=null;
+        }
+        void drop(){cancel();token=0;url=null;image=null;}
     }
     private final Slot detail=new Slot();
     private final Runnable expire=()->{if(detail.token<=0)detail.drop();};
@@ -25,29 +31,41 @@ final class DetailLayer {
     private View page;
     void attach(View view){page=view;}
     Bitmap current(String url){return url.equals(detail.url)?detail.image:null;}
-    Bitmap extra(String url){return url.equals(extra.url)?extra.image:null;}
+    Bitmap extra(String url){return extra(url,false);}
+    Bitmap extra(String url,boolean slide){
+        if(url.equals(extra.url))return extra.image;
+        // A slideshow may keep its last frame. Related titles require an exact match.
+        return slide&&detail.token>0&&extra.token==detail.token?extra.image:null;
+    }
     void auxiliary(String url){
         if(url.isEmpty()){extra.drop();return;}
         if(url.equals(extra.pending))return;
-        if(url.equals(extra.url)){
-            extra.generation++;
-            extra.pending=null;
+        extra.cancel();
+        if(url.equals(extra.url))return;
+        if(url.equals(detail.url)&&detail.image!=null){
+            extra.image=detail.image;
+            extra.url=url;
+            extra.token=detail.token;
             return;
         }
-        int ticket=++extra.generation;
+        int ticket=extra.generation,owner=detail.token;
         extra.pending=url;
         int width=page.getWidth();
-        workers.execute(()->{
+        extra.task=()->{
             if(ticket!=extra.generation)return;
             Bitmap image=read(url,width);
+            if(ticket!=extra.generation)return;
             page.post(()->{
                 if(ticket!=extra.generation)return;
-                extra.pending=null;
+                extra.pending=null;extra.task=null;
+                if(image==null)return;
+                extra.token=owner;
                 extra.image=image;
                 extra.url=url;
                 page.invalidate();
             });
-        });
+        };
+        workers.execute(extra.task);
     }
     DetailLayer(MediaCache media){
         this.media=media;
@@ -68,25 +86,28 @@ final class DetailLayer {
         page.removeCallbacks(expire);
         detail.token=token;
         if(token==0){
-            detail.generation++;detail.pending=null;
+            detail.cancel();
             page.postDelayed(expire,12000);
             return;
         }
         if(url.equals(detail.pending))return;
-        int generation=++detail.generation;
-        detail.pending=null;
+        detail.cancel();
+        int generation=detail.generation;
         if(url.isEmpty())return;
         if(detail.image!=null&&url.equals(detail.url)){complete(detail,detail.image,url);return;}
+        if(extra.image!=null&&url.equals(extra.url)){complete(detail,extra.image,url);return;}
         detail.pending=url;
         int width=page.getWidth();
-        workers.execute(()->{
+        detail.task=()->{
             if(generation!=detail.generation)return;
             Bitmap result=read(url,width);
+            if(generation!=detail.generation)return;
             page.post(()->{if(generation==detail.generation)complete(detail,result,url);});
-        });
+        };
+        workers.execute(detail.task);
     }
     private void complete(Slot slot,Bitmap result,String url){
-        slot.pending=null;
+        slot.pending=null;slot.task=null;
         slot.image=result;
         slot.url=url;
         if(slot.token<0){page.postDelayed(expire,12000);return;}

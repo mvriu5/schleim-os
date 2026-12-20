@@ -87,6 +87,7 @@ final class MediaCache {
         catalogs.clear();
     }
     private void trimRecent(int limit){
+        if(recentBytes<=limit&&recent.size()<=96)return;
         Iterator<Art> lru=recent.values().iterator();
         while(recentBytes>limit||recent.size()>96){
             recentBytes-=lru.next().bytes.length;
@@ -97,9 +98,12 @@ final class MediaCache {
         if(art.bytes.length>POSTER_LIMIT)return;
         synchronized(recent){
             if(images.generation!=version)return;
+            int limit=System.nanoTime()<reducedUntil?memoryLimit/3:memoryLimit;
+            // A single large backdrop must not evict every poster and then itself.
+            if(art.bytes.length>limit)return;
             Art old=recent.put(address,art);
             recentBytes+=art.bytes.length-(old==null?0:old.bytes.length);
-            trimRecent(System.nanoTime()<reducedUntil?memoryLimit/3:memoryLimit);
+            trimRecent(limit);
         }
     }
     String stats(){
@@ -162,21 +166,36 @@ final class MediaCache {
         if(url==null||url.length()>1024||!ART.matcher(url).matches())return null;
         String address=lite?small(url):url;
         int limit=address.contains("/poster/")?POSTER_LIMIT:IMAGE_LIMIT;
-        byte[] bytes=images.get(keyFor(address),Long.MAX_VALUE,limit);
-        if(bytes==null&&!small(address).equals(address))
-            bytes=images.get(keyFor(small(address)),Long.MAX_VALUE,limit);
-        return bytes;
+        byte[] bytes=localBytes(address,limit);
+        if(bytes!=null)return bytes;
+        String fallback=small(address);
+        return fallback.equals(address)?null:localBytes(fallback,limit);
+    }
+    private byte[] localBytes(String address,int limit){
+        synchronized(recent){
+            Art art=recent.get(address);
+            if(art!=null)return art.bytes;
+        }
+        return images.get(keyFor(address),Long.MAX_VALUE,limit);
     }
     ByteArrayInputStream image(Uri u){
-        String raw=u==null?"":u.toString();
-        if(raw.length()>1024||!ART.matcher(raw).matches())return failed();
-        requests.incrementAndGet();
+        Art result=request(u==null?null:u.toString(),false);
+        return result==null?failed():result.stream();
+    }
+    void prefetch(String url){request(url,true);}
+    private Art request(String raw,boolean speculative){
+        if(raw==null||raw.length()>1024||!ART.matcher(raw).matches())return null;
         final String address=lite?small(raw):raw;
         FutureTask<Art> task;
         boolean owner;
         synchronized(recent){
+            // Speculation never waits for another worker or competes with a
+            // pending visible request. Visible readers can join a running prefetch.
+            if(speculative&&(!loads.isEmpty()||System.nanoTime()<reducedUntil||
+                    recent.containsKey(address)||writes.getQueue().remainingCapacity()==0))return null;
+            requests.incrementAndGet();
             Art cached=recent.get(address);
-            if(cached!=null){hits.incrementAndGet();return cached.stream();}
+            if(cached!=null){hits.incrementAndGet();return cached;}
             task=loads.get(address);
             owner=task==null;
             if(owner){
@@ -189,12 +208,12 @@ final class MediaCache {
         try{
             if(owner)task.run();
             Art result=task.get();
-            if(result==null)return failed();
+            if(result==null)return null;
             if(!owner)hits.incrementAndGet();
-            return result.stream();
+            return result;
         }catch(InterruptedException interrupted){
-            Thread.currentThread().interrupt();return failed();
-        }catch(ExecutionException unavailable){return failed();}
+            Thread.currentThread().interrupt();return null;
+        }catch(ExecutionException unavailable){return null;}
         finally{
             if(owner)synchronized(recent){loads.remove(address,task);}
         }
@@ -287,7 +306,8 @@ final class MediaCache {
             Entry(int length,long modified){this.length=length;this.modified=modified;}
         }
         private final LinkedHashMap<File,Entry> sizes=new LinkedHashMap<>(32,.75f,true);
-        private boolean indexed, spaceKnown;
+        private volatile boolean indexed;
+        private boolean spaceKnown;
         private volatile long bytes;
         private long checkAt, written;
         private volatile long generation;
@@ -300,9 +320,8 @@ final class MediaCache {
         }
         private synchronized void index(){
             if(indexed)return;
-            indexed=true;
             File[] files=dir.listFiles();
-            if(files==null)return;
+            if(files==null){indexed=true;return;}
             final Map<File,Entry> metadata=new HashMap<>();
             for(File f:files){
                 if(f.getName().endsWith(".tmp")){f.delete();continue;}
@@ -316,6 +335,7 @@ final class MediaCache {
             ordered.sort(Comparator.comparingLong(f->metadata.get(f).modified));
             for(File f:ordered)sizes.put(f,metadata.get(f));
             updateBudget();
+            indexed=true;
         }
         long size(){return bytes;}
         // Keep 128 MiB of headroom and use at most half the space above it.
@@ -346,19 +366,21 @@ final class MediaCache {
         }
         byte[] get(String key,long maxAgeMillis,int limit){
             File f=new File(dir,key);
+            // Directory indexing holds the disk lock for up to 2048 entries.
+            // Read a requested file via one descriptor even during that scan.
+            // Atomic replacement cannot change the contents behind this handle.
+            if(artwork&&!indexed){
+                try(FileInputStream file=new FileInputStream(f)){
+                    long length=file.getChannel().size();
+                    if(length<=0||length>limit)return null;
+                    return read(new DataInputStream(file),(int)length);
+                }catch(IOException missing){return null;}
+            }
             Entry entry;
             DataInputStream opened;
             synchronized(this){
-                // One cold read should not wait for a directory scan. The first
-                // write still indexes the whole directory and enforces the budget.
-                if(artwork&&!indexed){
-                    long length=f.length();
-                    if(length<=0||length>limit)return null;
-                    entry=new Entry((int)length,0);
-                }else{
-                    index();
-                    entry=sizes.get(f);
-                }
+                index();
+                entry=sizes.get(f);
                 if(entry==null||entry.length>limit)return null;
                 if(!artwork){
                     long age=System.currentTimeMillis()-entry.modified;
@@ -369,12 +391,13 @@ final class MediaCache {
                 try{opened=new DataInputStream(new FileInputStream(f));}
                 catch(IOException missing){if(sizes.remove(f)!=null)bytes-=entry.length;return null;}
             }
-            try(DataInputStream in=opened){
-                byte[] data=new byte[entry.length];
-                in.readFully(data);
-                if(in.read()!=-1)return null;
-                return data;
-            }catch(IOException missing){return null;}
+            try(DataInputStream in=opened){return read(in,entry.length);}
+            catch(IOException missing){return null;}
+        }
+        private static byte[] read(DataInputStream in,int length)throws IOException{
+            byte[] data=new byte[length];
+            in.readFully(data);
+            return in.read()==-1?data:null;
         }
         synchronized void put(String key,byte[] data,long version){
             if(generation!=version||(!dir.isDirectory()&&!dir.mkdirs()))return;

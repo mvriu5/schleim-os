@@ -32,13 +32,14 @@ final class PosterRow extends FrameLayout {
            android.os.SystemClock.uptimeMillis()<pressureUntil||!anticipating.compareAndSet(false,true))return;
         int request=generation;
         decoder.execute(()->{
-            try{if(request==generation&&!constrained)media.image(Uri.parse(url));}
+            try{if(request==generation&&!constrained)media.prefetch(url);}
             finally{anticipating.set(false);}
         });
     }
     void pressure(boolean high){
         if(constrained==high)return;
         constrained=high;
+        if(session!=0&&gridEnabled())motion(animate);
         if(high){cancelWarm();buffers.clear();grid.trim(false);}
         cache.resize(high?Math.min(budget,4<<20):budget);
     }
@@ -73,6 +74,14 @@ final class PosterRow extends FrameLayout {
     private long expand,lastSelection;
     private boolean animate;
     boolean expanding(){return expand!=0;}
+    void motion(boolean enabled){
+        animate=enabled;
+        if(!enabled)expand=0;
+        if(gridEnabled()&&session!=0){
+            grid.bind(kind,grid.count(),enabled&&!constrained);
+            invalidate();selection.invalidate();
+        }
+    }
     void ease(RectF box){
         if(expand==0)return;
         float remaining=Math.min(1,Math.max(0,1-(getDrawingTime()-expand)/100f));
@@ -161,7 +170,7 @@ final class PosterRow extends FrameLayout {
         if(!animate)expand=0;
         this.kind=kind;this.dy=dy;
         this.x=x;this.y=y;this.w=w;this.h=h;this.dx=dx;
-        if(gridEnabled()){grid.bind(kind,count,motion);invalidate();}
+        if(gridEnabled()){grid.bind(kind,count,motion&&!constrained);invalidate();}
         select(index);
     }
     void select(int index){
@@ -220,11 +229,14 @@ final class PosterRow extends FrameLayout {
         anticipating.set(false);
         grid.begin(id,measure);
         final int type=kind,visible=kind==GridNavigation.RELATED?5:10;
-        if(constrained||android.os.SystemClock.uptimeMillis()<pressureUntil)grid.trim(false);
+        long cooldown=pressureUntil-android.os.SystemClock.uptimeMillis();
+        if(constrained||cooldown>0)grid.trim(false);
         else grid.window(start,start+list.length);
         int[] order=GridNavigation.order(start,list.length,top,selected,visible,reverse);
         // One speculative job leaves a worker available for an immediate turn.
         java.util.ArrayList<Runnable> ahead=new java.util.ArrayList<>();
+        java.util.ArrayList<Runnable> adjacent=null;
+        int nextRow=reverse?top-GridNavigation.COLUMNS:top+visible;
         for(int at:order){
             boolean small=at<top||at>=top+visible;
             if(small&&(!warm||constrained))continue;
@@ -248,26 +260,44 @@ final class PosterRow extends FrameLayout {
                 if(small)continue;
             }
             Runnable job=()->decode(request,type,at,json,lite,small);
-            if(small)ahead.add(job);else decoder.execute(job);
+            if(!small)decoder.execute(job);
+            else if(moving&&cooldown<=0&&at>=nextRow&&at<nextRow+GridNavigation.COLUMNS){
+                if(adjacent==null)adjacent=new java.util.ArrayList<>(GridNavigation.COLUMNS);
+                adjacent.add(job);
+            }else ahead.add(job);
         }
-        if(ahead.isEmpty())return;
+        if(ahead.isEmpty()&&adjacent==null)return;
         Runnable batch=()->{
             for(Runnable task:ahead){
-                if(generation!=request||android.os.SystemClock.uptimeMillis()<pressureUntil)return;
+                if(generation!=request||constrained||android.os.SystemClock.uptimeMillis()<pressureUntil)return;
                 task.run();
             }
             if(measure)post(()->{if(generation==request)grid.logWindow();});
         };
-        // Keep the previous row intact through short direction reversals.
-        long cooldown=pressureUntil-android.os.SystemClock.uptimeMillis();
-        if(!moving&&cooldown<=0)decoder.execute(batch);
-        else{
-            pendingWarm=()->{
-                pendingWarm=null;
-                if(generation==request)decoder.execute(batch);
-            };
-            postDelayed(pendingWarm,Math.max(180,cooldown));
+        // Fill the next row behind visible work. Keep one decoder free even
+        // when a download takes longer than the direction-reversal grace time.
+        if(adjacent!=null){
+            final java.util.ArrayList<Runnable> near=adjacent;
+            long deadline=android.os.SystemClock.uptimeMillis()+180;
+            decoder.execute(()->{
+                for(Runnable task:near){
+                    if(generation!=request||constrained||android.os.SystemClock.uptimeMillis()<pressureUntil)return;
+                    task.run();
+                }
+                if(!ahead.isEmpty()&&generation==request)post(()->{
+                    if(generation==request)deferWarm(batch,request,Math.max(0,deadline-android.os.SystemClock.uptimeMillis()));
+                });
+            });
         }
+        else if(!moving&&cooldown<=0)decoder.execute(batch);
+        else deferWarm(batch,request,Math.max(180,cooldown));
+    }
+    private void deferWarm(Runnable batch,int request,long delay){
+        pendingWarm=()->{
+            pendingWarm=null;
+            if(generation==request)decoder.execute(batch);
+        };
+        postDelayed(pendingWarm,delay);
     }
     private void decode(int request,int type,int at,String json,boolean lite,boolean small){
         if(request!=generation||small&&constrained)return;
@@ -314,6 +344,7 @@ final class PosterRow extends FrameLayout {
             c.drawText(TextUtils.ellipsize(item.getString(1),text,290,TextUtils.TruncateAt.END).toString(),160,153,text);
         }
         source.recycle();
+        out.prepareToDraw();
         return out;
     }
     void refreshSelection(){selection.invalidate();}

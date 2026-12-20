@@ -27,6 +27,14 @@ Wähle unter **Einstellungen → SchleimOS → Meine Dienste** deine Anbieter. O
 
 [Handy als Fernbedienung](Anleitung.md#handy-als-fernbedienung) · [Bluetooth und Controller](Anleitung.md#bluetooth-und-eingabe) · [Bildschirm spiegeln](Anleitung.md#bildschirm-spiegeln) · [Weltraumszenen](Weltraum/Alle.mp4)
 
+## Testversion 6.1.0
+
+- Das App-Raster bleibt beim Wechsel in die obere Leiste erhalten. In der Mediathek lädt die nächste Reihe in Bewegungsrichtung zuerst. Der Fokus gleitet bei einzelnen Schritten und reagiert bei gedrückter Taste direkt.
+- **Verlauf** enthält die letzten 20 geöffneten Filmdetails auf diesem Gerät. Die Liste ist von „Gesehen“ getrennt und fehlt in exportierten Sicherungen. Über **Datenschutz → Verlauf löschen** kannst du sie entfernen.
+- **Neu bei mir** filtert die nach Erscheinungsjahr sortierten Neuheiten auf Abo- und Gratisangebote der ausgewählten Dienste. Wann ein Anbieter einen Titel in seinen Katalog aufgenommen hat, ist daraus nicht ersichtlich.
+- Die Startseite aktualisiert Kategorien zeitversetzt im Hintergrund, solange die App im Vordergrund ist und genügend Ressourcen frei sind. Im Datensparmodus entfällt diese Aktualisierung.
+- [Funktionsabgleich und Sichtprüfung](docs/Native-Pruefung.md) und [Dauertest mit Versionsvergleich](tests/endurance.md) beschreiben die Prüfungen auf dem Stick. Lokale Tests laufen mit `./tests/java.ps1`, `./tests/launcher.ps1`, `node tests/endurance.cjs` und nach dem Build mit `./tests/native-package.ps1`. Für den Launcher-Test wird die JVM-Bibliothek `org.json:json:20240303` unter `out/json.jar` benötigt.
+
 ## Native TV-Oberfläche ab 6.0.0
 
 Android zeichnet alle TV-Ansichten und verarbeitet Tastendrücke, Maus und Handy-Eingaben direkt. Der Launcher braucht keine WebView. Die APK enthält als einzige HTML-Datei die Fernbedienung für den Browser auf dem Handy. Der TV öffnet ausgewählte Trailer in einer externen App. Im Launcher bleiben die Szenenbilder erhalten.
@@ -60,7 +68,7 @@ Die [Gerätemessungen und der Testablauf](Messung.md) unterscheiden zwischen Fok
 
 Apps und Filme haben denselben durchgehenden weißen Auswahlrahmen. Die Einstellungen behalten die dezenten Glasecken. Bei Einzelbewegungen wächst die ausgewählte Karte kurz an. Schnelle Wiederholungen überspringen die Vergrößerung. Bei einem direkten Richtungswechsel setzt die Filmreihe die Bewegung an ihrer aktuellen Position fort.
 
-Die Startseite kann die letzten fünf Titel für die ausgewählten Dienste aus dem lokalen Cache anzeigen. Diese Vorschau läuft nach 72 Stunden ab. Die App prüft die verfügbaren Startziele beim Start über Fire OS und verwendet gespeicherte Beschriftungen, solange App-Version, Startaktivität und Sprache übereinstimmen. **Datenschutz → Cache leeren** löscht die gespeicherten Listen und Bilder.
+Die Startseite kann die letzten fünf Titel für die ausgewählten Dienste aus dem lokalen Cache anzeigen. Diese Vorschau läuft nach sieben Tagen ab. Die App prüft die verfügbaren Startziele beim Start über Fire OS und verwendet gespeicherte Beschriftungen, solange App-Version, Startaktivität und Sprache übereinstimmen. **Datenschutz → Cache leeren** löscht die gespeicherten Listen und Bilder.
 
 Android zeichnet die fünf Startposter und die Hintergrundwechsel der Mediathek. Bei freier Kapazität lädt der Launcher nach einer kurzen Pause das nächste Hintergrundbild in Blätterrichtung vor. Er teilt die Startposter mit der Filmansicht, nutzt bis zu zwei wiederverwendbare Bildpuffer und hält höchstens 24 kleine Farbvorlagen für die Glasbeschriftung vor. Das Budget für fertige Karten hängt vom verfügbaren Java-Heap ab und sinkt bei hoher Last auf höchstens 4 MiB.
 
@@ -89,11 +97,11 @@ Unter **Einstellungen → Töne und Bildschirm → Leistungsprofil** stehen vier
 
 Deine Einstellungen für Animationen, Vorschauen und Datensparen bleiben erhalten. Ab Android 10 können Temperaturwarnungen des Systems die Effekte in allen Profilen begrenzen. SchleimOS bewertet die gemeldeten Framezeiten lokal im Vordergrund und speichert nur die Profilwahl.
 
-## Lokale Suche mit 4.4
+## Lokale Suche
 
-SchleimOS durchsucht auch die zuletzt geladenen Kategorien der aktuellen Anbieterauswahl. Du kannst Titel und Genre kombinieren, etwa „Tulsa Drama“. Die Merkliste und bereits geladene Titel liefern die ersten Vorschläge. Der lokale Index ergänzt sie auf bis zu fünf Treffer. Danach folgt die Online-Antwort von JustWatch.
+SchleimOS durchsucht auch die zuletzt geladenen Kategorien der aktuellen Anbieterauswahl. Du kannst Titel und Genre kombinieren, etwa „Tulsa Drama“. Die Merkliste liefert sofort erste Vorschläge. Der lokale Index liefert bis zu 15 Treffer und berücksichtigt ab vier Zeichen auch Tippfehler. JustWatch ergänzt weitere Treffer, sobald die Online-Antwort vorliegt.
 
-Der SQLite-Index liegt im App-Cache und übersteht gewöhnliche Neustarts. Er berücksichtigt Katalogdaten der letzten 72 Stunden und speichert keine Suchbegriffe. Über **Datenschutz → Cache leeren** entfernst du auch diesen Index. Fire OS kann ihn bei Speichermangel verwerfen. Die Wiedergabe in Streaming-Apps kann weiterhin eine Internetverbindung erfordern.
+Der SQLite-Index liegt im App-Cache und übersteht gewöhnliche Neustarts. Er berücksichtigt Katalogdaten der letzten sieben Tage und speichert keine Suchbegriffe. Über **Datenschutz → Cache leeren** entfernst du auch diesen Index. Fire OS kann ihn bei Speichermangel verwerfen. Die Wiedergabe in Streaming-Apps kann weiterhin eine Internetverbindung erfordern.
 
 ## Filmreihen mit 4.3
 

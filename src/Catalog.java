@@ -8,6 +8,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.LinkedHashMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Locale;
 import java.util.concurrent.Executor;
@@ -188,12 +189,16 @@ final class Catalog {
         JSONArray edges=new JSONObject(json).getJSONObject("data")
             .getJSONObject("popularTitles").getJSONArray("edges");
         JSONArray rows=new JSONArray();
-        for(int i=0;i<edges.length();i++){
-            JSONObject node=edges.getJSONObject(i).optJSONObject("node");
+        HashSet<String> ids=new HashSet<>();
+        for(int i=0;i<edges.length()&&rows.length()<BATCH;i++){
+            JSONObject edge=edges.optJSONObject(i);
+            JSONObject node=edge==null?null:edge.optJSONObject("node");
             if(node==null) continue;
             JSONObject info=node.optJSONObject("content");
             String type=node.optString("objectType");
             if(info==null || !("SHOW".equals(type)||"MOVIE".equals(type))) continue;
+            String id=node.optString("id",""),title=info.optString("title","").trim();
+            if(id.isEmpty()||title.isEmpty()||!ids.add(id))continue;
             String poster=image(info.optString("posterUrl",""),"/poster/","s332");
             String backdrop=image(first(info,"backdrops","backdropUrl"),"/backdrop/","s1440");
             JSONArray scenes=new JSONArray(), art=info.optJSONArray("backdrops");
@@ -212,7 +217,7 @@ final class Catalog {
             JSONObject score=info.optJSONObject("scoring");
             JSONObject external=info.optJSONObject("externalIds");
             String imdb=external==null?"":external.optString("imdbId","");
-            rows.put(new JSONObject().put("title",info.getString("title")).put("id",node.getString("id"))
+            rows.put(new JSONObject().put("title",title).put("id",id)
                 .put("imdbId",IMDB.matcher(imdb).matches()?imdb:"")
                 .put("synopsis",info.isNull("shortDescription")?"":info.optString("shortDescription"))
                 .put("rating",score==null?0:score.optDouble("imdbScore",0)).put("duration",info.optInt("runtime",0))

@@ -34,7 +34,8 @@ public class Home extends Activity {
     private Launcher ui;
     private final Bridge bridge=new Bridge();
     private volatile Map<String,Intent> targets=Collections.emptyMap();
-    private boolean ready,resumed;
+    private boolean ready,resumed,pendingHome;
+    private SharedPreferences prefs;
     private long startedAt;
     private void startFrames(){
         if(!ready||!resumed||hdmiLost)return;
@@ -65,7 +66,8 @@ public class Home extends Activity {
     private volatile SoundPool sounds;
     private int tick,confirm;
     private long paused;
-    private volatile boolean dirty=true, appsUpdated;
+    private boolean dirty=true;
+    private String displayedApps;
     private volatile boolean hdmiLost;
     private final AudioDeviceCallback display = new AudioDeviceCallback() {
         private boolean hdmi(AudioDeviceInfo[] devices) {
@@ -85,11 +87,21 @@ public class Home extends Activity {
             hdmiLost = false;
             startFrames();
             // Return to the visible interface without pulling other apps out of playback.
-            if(resumed)ui.resume(false,false);
+            if(resumed){
+                resumeLauncher();
+                refreshPackages.run();
+            }
         }
     };
     private final Runnable refreshPackages=()->{
-        if((dirty||appsUpdated)&&ready&&resumed&&!isDestroyed())ui.apps(bridge.apps());
+        if(!ready||!resumed||isDestroyed()||hdmiLost)return;
+        if(dirty)bridge.scheduleScan();
+        // A package broadcast does not always change the visible app list.
+        String latest=bridge.snapshot;
+        if(latest!=null&&!latest.equals(displayedApps)){
+            displayedApps=latest;
+            ui.apps(latest);
+        }
     };
     private final BroadcastReceiver changes = new BroadcastReceiver() {
         @Override public void onReceive(Context c,Intent intent) {
@@ -104,9 +116,10 @@ public class Home extends Activity {
     @Override public void onCreate(Bundle state) {
         startedAt=android.os.SystemClock.elapsedRealtime();
         super.onCreate(state);
-        media=new MediaCache(getCacheDir());
-        readOptions(bridge.read());
-        index=new CatalogIndex(getCacheDir());
+        prefs=getPreferences(0);
+        java.io.File cache=getCacheDir();
+        media=new MediaCache(cache);
+        index=new CatalogIndex(cache);
         artwork=new ArtworkLayer(this,media);
         detailLayer=new DetailLayer(media);
         page=new NativePage(this,detailLayer);
@@ -124,7 +137,7 @@ public class Home extends Activity {
         surface.addView(focus);
         setContentView(surface);
         controls=new Controls(focus::active,this::input);
-        backups=new BackupManager(getPreferences(0),()->runOnUiThread(()->{
+        backups=new BackupManager(prefs,()->runOnUiThread(()->{
             if(isDestroyed())return;
             if(remote!=null)remote.control("stop");
             recreate();
@@ -178,14 +191,6 @@ public class Home extends Activity {
         return out.toByteArray();
     }
 
-    private void readOptions(String json){
-        try {
-            JSONObject c=new JSONObject(json);
-            lite=c.optBoolean("lite",false)||"eco".equals(c.optString("profile"));
-            clickSounds=c.optBoolean("clicks",true);
-            media.setLite(lite);
-        }catch(JSONException bad){lite=false;}
-    }
     final class Bridge {
         boolean installed(String pkg){return targets.containsKey(pkg);}
         void storeHome(String filters,String json){
@@ -194,14 +199,7 @@ public class Home extends Activity {
                 try{media.putCatalog("home",parseFilters(filters),json,version);}catch(Exception ignored){}
             });
         }
-        void initial(String filters,int id){
-            browsePool.execute(()->{
-                try{
-                    String data=media.getCatalog("home",parseFilters(filters),72*3600000L);
-                    if(data!=null)deliver("snapshot",id,data,true,null);
-                }catch(Exception ignored){}
-            });
-        }
+        private boolean initial=true;
         public String deviceInfo(){
             return DeviceInfo.read(Home.this);
         }
@@ -238,7 +236,10 @@ public class Home extends Activity {
             try{
                 if(remote==null)remote=new Remote(getAssets().open("remote.html"),(key,text)->{
                     runOnUiThread(()->{
-                        if(!ui.localOnly())input(key,text);
+                        if(!ui.localOnly()){
+                            if(key==KeyEvent.KEYCODE_DPAD_CENTER&&ready&&resumed&&!hdmiLost&&!isDestroyed())focus.press();
+                            input(key,text);
+                        }
                     });
                 },new Remote.Files(){
                     public byte[] backup(){return backups.download();}
@@ -273,8 +274,8 @@ public class Home extends Activity {
                 return stats.put("lite",lite).put("paired",paired).put("searches",searches).put("trailers",trailers).toString();
             }catch(Exception e){return "{\"state\":\"error\",\"error\":\"Status nicht verfügbar\"}";}
         }
-        public String readLibrary(){return getPreferences(0).getString("library","{}");}
-        public void saveLibrary(String json){getPreferences(0).edit().putString("library",json).apply();}
+        public String readLibrary(){return prefs.getString("library","{}");}
+        public void saveLibrary(String json){prefs.edit().putString("library",json).apply();}
         public void cancelSearch(){
             queryVersion.incrementAndGet();
             cancelOnline();
@@ -317,18 +318,30 @@ public class Home extends Activity {
         public void browse(String category,String filters,int id) {
             if(category==null||!category.matches("popular|new|movies|shows")||filters==null||filters.length()>512)return;
             final long version=media.catalogVersion();
+            final boolean first=initial&&"popular".equals(category);
+            if(first)initial=false;
             browsePool.execute(()->{
                 boolean provisional=false;
                 try {
                     String[] codes=parseFilters(filters);
+                    // Queue the small home snapshot before a fast offline failure can close this request.
+                    if(first){
+                        String preview=media.getCatalog("home",codes,CatalogIndex.TTL);
+                        if(preview!=null&&preview.length()>2)deliver("snapshot",id,preview,true,null);
+                    }
                     String data=media.getCatalog(category,codes,lite?3600000:900000);
                     if(data==null){
-                        String previous=media.getCatalog(category,codes,72*3600000L);
+                        String previous=media.getCatalog(category,codes,CatalogIndex.TTL);
                         if(previous!=null && previous.length()>2){
                             deliver("Library",id,upgrade(previous),true,null);
                             provisional=true;
                         }
                         data=Catalog.browse(codes,category);
+                        if(provisional&&"[]".equals(data)){
+                            // Complete the request without overwriting the old data or its expiry.
+                            deliver("Library",id,data,false,null);
+                            return;
+                        }
                         media.putCatalog(category,codes,data,version);
                     } else data=upgrade(data);
                     deliver("Library",id,data,false,null);
@@ -429,10 +442,17 @@ public class Home extends Activity {
             }
             launch(targets.containsKey("com.phlox.tvwebbrowser.gecko")?"com.phlox.tvwebbrowser.gecko":"com.amazon.cloud9");
         }
-        public String read() { return getPreferences(0).getString("config","{}"); }
-        public void save(String value) { readOptions(value);getPreferences(0).edit().putString("config",value).apply(); }
+        public String read() { return prefs.getString("config","{}"); }
+        public void save(String value) {
+            // Launcher.start saves the scene before scheduling any catalogue work.
+            JSONObject c=ui.cfg;
+            lite=c.optBoolean("lite",false)||"eco".equals(c.optString("profile"));
+            clickSounds=c.optBoolean("clicks",true);
+            media.setLite(lite);
+            prefs.edit().putString("config",value).apply();
+        }
         private final java.util.concurrent.atomic.AtomicBoolean scanning=new java.util.concurrent.atomic.AtomicBoolean();
-        private volatile String snapshot="[]";
+        private volatile String snapshot;
         private void scheduleScan(){
             if(!dirty||!scanning.compareAndSet(false,true))return;
             dirty=false;
@@ -449,7 +469,6 @@ public class Home extends Activity {
                         }
                     }catch(JSONException ignored){}
                     snapshot=scan(labels);
-                    appsUpdated=true;
                     if(!snapshot.equals(saved))media.putCatalog("apps",null,snapshot,stamp);
                 } catch(RuntimeException unavailable) {
                     // Retain the last complete snapshot if PackageManager is restarting.
@@ -458,12 +477,6 @@ public class Home extends Activity {
                     runOnUiThread(refreshPackages);
                 }
             });
-        }
-        public String apps() {
-            // Return the most recent complete snapshot.
-            scheduleScan();
-            appsUpdated=false;
-            return snapshot;
         }
         private String scan(Map<String,String> labels) {
             PackageManager pm = getPackageManager();
@@ -519,7 +532,8 @@ public class Home extends Activity {
         NavigationMetrics.enabled(focus.measure);
         if(ready&&Intent.ACTION_MAIN.equals(intent.getAction())&&intent.hasCategory(Intent.CATEGORY_HOME)){
             HomeReturn.arrived();
-            ui.home();
+            if(resumed&&!hdmiLost)ui.home();
+            else pendingHome=true;
         }
     }
     @Override protected void onSaveInstanceState(Bundle state){
@@ -530,14 +544,22 @@ public class Home extends Activity {
         super.onResume();
         resumed=true;
         artwork.pause(false);
-        if(!hdmiLost)ui.resume(HomeReturn.arrived(),android.os.SystemClock.elapsedRealtime()-paused>60000);
+        if(!hdmiLost)resumeLauncher();
         refreshPackages.run();
         if(frames!=null)startFrames();
         if(remote!=null)remote.resume();
     }
+    private void resumeLauncher(){
+        boolean returning=HomeReturn.arrived()||pendingHome;
+        pendingHome=false;
+        // The initial scene is already chosen in Launcher.start().
+        boolean rotate=paused!=0&&android.os.SystemClock.elapsedRealtime()-paused>60000;
+        paused=0;
+        ui.resume(returning,rotate);
+    }
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
         int key=e.getKeyCode();
-        if(ready&&e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0&&
+        if(ready&&resumed&&!hdmiLost&&!isDestroyed()&&e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0&&
            (key==KeyEvent.KEYCODE_DPAD_CENTER||key==KeyEvent.KEYCODE_ENTER||
             key==KeyEvent.KEYCODE_NUMPAD_ENTER||key==KeyEvent.KEYCODE_BUTTON_A))focus.press();
         return (ready&&controls.key(e))||super.dispatchKeyEvent(e);

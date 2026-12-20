@@ -7,6 +7,18 @@ final class FramePolicy {
     private int frames,slow,stalls,clean,level;
     private long changed,lastStress,recoveredAt=-1;
     private boolean relapse;
+    private long sampleAt=-1,cpuAt;
+    private int busySamples;
+    boolean sampleDue(long now){return sampleAt<0||now-sampleAt>=1000;}
+    // Sample only when rendering. Two busy seconds plus missed frames signal
+    // contention. A catalogue import alone should not disable animations.
+    void cpu(long now,long processMs){
+        long elapsed=now-sampleAt;
+        if(sampleAt>=0&&elapsed>=1000&&elapsed<=2500&&processMs-cpuAt>=elapsed*9/10)
+            busySamples=Math.min(2,busySamples+1);
+        else busySamples=0;
+        sampleAt=now;cpuAt=processMs;
+    }
     void dropped(int count,long now){
         // A busy metrics thread may miss the frames that cost the most.
         if(count<WINDOW/2)return;
@@ -22,7 +34,7 @@ final class FramePolicy {
         if(durationNs>50000000L)slow++;
         if(durationNs>=110000000L)stalls++;
         if(++frames<WINDOW)return;
-        if(slow>=6||stalls>=2){
+        if(slow>=6||stalls>=2||busySamples>=2&&now-sampleAt<1500&&slow>=3){
             stress(now);
             clean=0;
             if(level<2&&(level==0||now-changed>=1000)){

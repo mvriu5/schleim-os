@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.os.SystemClock;
 import android.view.View;
 import android.text.TextPaint;
 import android.text.TextUtils;
@@ -18,13 +19,18 @@ final class GridFocus extends View {
     private float left,top,width,height,dx,dy,radius;
     private boolean highContrast;
     private boolean presented,tabs;
-    void tabs(boolean value){if(tabs!=value){tabs=value;invalidate();}}
+    void tabs(boolean value){if(tabs!=value){tabs=value;glide=0;invalidate();}}
     private boolean appBackdrop;
     private boolean confirming;
+    private boolean animate;
+    private long glide,lastMove,pressedAt;
+    private float fromX,fromY;
     private final Runnable releasePress=()->{confirming=false;invalidate();};
     void press(){
         if(!active()||!presented)return;
         confirming=true;
+        glide=0;
+        pressedAt=SystemClock.uptimeMillis();
         removeCallbacks(releasePress);
         postDelayed(releasePress,115);
         invalidate();
@@ -56,6 +62,7 @@ final class GridFocus extends View {
         if(grid<GridNavigation.APPS||grid>GridNavigation.SETTINGS||
            selected<0||selected>=size||!(w>0&&h>0)){clear();return;}
         kind=grid;index=selected;count=size;highContrast=contrast;
+        animate=motion;glide=lastMove=0;
         left=x;top=y;width=w;height=h;dx=stepX;dy=stepY;radius=corner;
         if(hasCards())posters.bind(kind,index,size,x,y,w,h,dx,dy,motion);
         reveal();
@@ -71,6 +78,7 @@ final class GridFocus extends View {
         count=bar.bind(getContext(),data,selected,motion,contrast);
         if(count==0){clear();return;}
         kind=GridNavigation.NAV;
+        animate=motion;glide=lastMove=0;
         index=selected;
         reveal();
     }
@@ -97,9 +105,42 @@ final class GridFocus extends View {
         previous=null;
     }
     boolean active(){return kind!=0;}
+    boolean keepsApps(){return kind==GridNavigation.NAV&&appBackdrop;}
+    boolean moveNav(int next,int size){
+        if(kind!=GridNavigation.NAV||count!=size||!presented)return false;
+        select(next);
+        return true;
+    }
+    void motion(boolean enabled){
+        if(animate==enabled)return;
+        animate=enabled;
+        bar.motion(enabled);
+        posters.motion(enabled);
+        glide=lastMove=0;
+        if(presented)invalidate();
+    }
+    private int slot(int at){
+        return kind==GridNavigation.RELATED?at-GridNavigation.first(kind,at,count):at%GridNavigation.COLUMNS;
+    }
+    private float rowOffset(int at){
+        return kind==GridNavigation.SETTINGS?at/5*dy-(at>=10?.0165f:0):at>=5?dy:0;
+    }
 
     void select(int next){
         if(!active()||next==index||next<0||next>=count)return;
+        if(confirming){confirming=false;removeCallbacks(releasePress);}
+        glide=0;
+        if(animate&&!tabs&&hasCards()&&posters.showing()){
+            // Scroll is handled by the poster layer. Glide only across a shared viewport.
+            long now=SystemClock.uptimeMillis();
+            if(now-lastMove>=88&&GridNavigation.first(kind,index,count)==GridNavigation.first(kind,next,count)){
+                fromX=(slot(index)-slot(next))*dx;
+                fromY=rowOffset(index)-rowOffset(next);
+                if(Math.abs(slot(index)-slot(next))==1&&fromY==0||
+                    fromX==0&&fromY!=0&&Math.abs(index-next)==GridNavigation.COLUMNS)glide=now;
+            }
+            lastMove=now;
+        }
         index=next;
         if(measure)received=System.nanoTime();
         if(hasCards())posters.select(next);
@@ -151,9 +192,14 @@ final class GridFocus extends View {
     }
     private void drawCursor(Canvas canvas){
         float unit=getWidth();
-        int slot=kind==GridNavigation.RELATED?index-GridNavigation.first(kind,index,count):index%5;
-        float x=(left+slot*dx)*unit;
-        float y=(top+(kind==GridNavigation.SETTINGS?index/5*dy-(index>=10?.0165f:0):index>=5?dy:0))*unit;
+        float x=(left+slot(index)*dx)*unit;
+        float y=(top+rowOffset(index))*unit;
+        if(glide!=0){
+            float t=Math.max(0,1-(SystemClock.uptimeMillis()-glide+5)/80f);
+            float offset=t*t*t*unit;
+            x+=fromX*offset;y+=fromY*offset;
+            if(t>0)postInvalidateOnAnimation();else glide=0;
+        }
         bounds.set(x,y,x+width*unit,y+height*unit);
         if(hasCards()&&posters.gridEnabled()&&posters.expanding()){
             posters.ease(bounds);
@@ -161,6 +207,12 @@ final class GridFocus extends View {
         }
         float r=radius*unit;
         if(confirming){
+            if(animate&&kind<=GridNavigation.RELATED){
+                float t=Math.min(1,(SystemClock.uptimeMillis()-pressedAt)/115f);
+                float shrink=.04f*t*(1-t);
+                bounds.inset(bounds.width()*shrink,bounds.height()*shrink);
+                if(t<1)postInvalidateOnAnimation();
+            }
             stroke.setStyle(Paint.Style.FILL);
             stroke.setColor(0x35ffffff);
             canvas.drawRoundRect(bounds,r,r,stroke);

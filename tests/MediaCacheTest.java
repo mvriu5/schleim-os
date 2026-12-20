@@ -78,7 +78,11 @@ public final class MediaCacheTest {
             reopened.saveAppIcon("p1",icon,reopened.imageStamp());
             check(Arrays.equals(icon,reopened.appIcon("p1")),"Reuse app artwork");
             MediaCache cold=new MediaCache(temp);
-            check(Arrays.equals(icon,cold.appIcon("p1")),"Read before image directory scan");
+            synchronized(field(cold,"images")){
+                java.util.concurrent.FutureTask<byte[]> first=new java.util.concurrent.FutureTask<>(()->cold.appIcon("p1"));
+                new Thread(first).start();
+                check(Arrays.equals(icon,first.get(3,TimeUnit.SECONDS)),"Read while index lock held");
+            }
             check(!(Boolean)field(field(cold,"images"),"indexed"),"Cold hit must not scan unrelated images");
             check(reopened.appIcon("p2")==null,"App update invalidates artwork");
             reopened.clear();
@@ -108,6 +112,18 @@ public final class MediaCacheTest {
             check((Integer)field(reopened,"recentBytes")==0,"Critical memory trim");
             check("[]".equals(reopened.getCatalog("new",null,60000)),"Disk unaffected by memory pressure");
             System.out.println("OK  compressed artwork memory budget and pressure handling");
+            String small=host+"poster/456/s166/a.webp",large=host+"poster/456/s332/a.webp";
+            remember.invoke(cold,small,wrap.newInstance(icon,"image/webp"),cold.imageStamp());
+            check(Arrays.equals(icon,cold.cachedArtwork(large)),"Fallback before disk write");
+            cold.prefetch(small);
+            check(((java.util.concurrent.atomic.AtomicLong)field(cold,"requests")).get()==0,"Skip hot prefetch");
+            cold.trimMemory(20);
+            cold.prefetch(large);
+            check(((java.util.concurrent.atomic.AtomicLong)field(cold,"requests")).get()==0,"Skip under pressure");
+            check(Arrays.equals(icon,cold.cachedArtwork(small)),"Retain hot posters under pressure");
+            cold.clear();
+            check(cold.cachedArtwork(small)==null,"Clear local fallback");
+            System.out.println("OK  local artwork fallback and speculative request suppression");
         } finally {
             for(File folder:temp.listFiles()){
                 for(File item:folder.listFiles())Files.delete(item.toPath());

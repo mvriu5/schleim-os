@@ -11,7 +11,9 @@ import org.json.*;
 
 /** Derived cache. All calls, including close and clear, run on one worker. */
 final class CatalogIndex {
-    private static final long TTL=72*3600000L;
+    static final long TTL=7*24*3600000L;
+    private static final int RESULTS=15;
+    private static final Pattern SERVICE=Pattern.compile("[a-z0-9]{2,12}");
     private static final Pattern MARKS=Pattern.compile("\\p{M}+"),BREAKS=Pattern.compile("[^\\p{L}\\p{N}]+");
     private final File file;
     private SQLiteDatabase db;
@@ -32,7 +34,7 @@ final class CatalogIndex {
     static String scope(String[] services){
         TreeSet<String> ids=new TreeSet<>();
         for(String service:services){
-            if(!service.matches("[a-z0-9]{2,12}"))throw new IllegalArgumentException();
+            if(!SERVICE.matcher(service).matches())throw new IllegalArgumentException();
             ids.add(service);
         }
         return TextUtils.join(",",ids);
@@ -50,9 +52,10 @@ final class CatalogIndex {
         }
         JSONArray rows=new JSONArray(json);
         if(rows.length()>30)throw new JSONException("Unbounded batch");
-        Map<String,String> before=new HashMap<>();
-        try(Cursor c=db.rawQuery("SELECT item,payload FROM entries WHERE scope=? AND category=?",args)){
-            while(c.moveToNext())before.put(c.getString(0),c.getString(1));
+        Map<String,String[]> before=new HashMap<>();
+        try(Cursor c=db.rawQuery("SELECT e.item,e.payload,t.title,t.genres FROM entries e "+
+                "LEFT JOIN terms t ON t.docid=e.rowid WHERE e.scope=? AND e.category=?",args)){
+            while(c.moveToNext())before.put(c.getString(0),new String[]{c.getString(1),c.getString(2),c.getString(3)});
         }
         int changes=0;
         db.beginTransaction();
@@ -63,12 +66,21 @@ final class CatalogIndex {
                 JSONObject item=rows.getJSONObject(i);
                 String key=item.getString("id"),payload=item.toString();
                 if(payload.length()>65536)continue;
-                if(payload.equals(before.remove(key)))continue;
+                String[] prior=before.remove(key);
+                if(prior!=null&&payload.equals(prior[0])&&prior[1]!=null)continue;
+                JSONArray genres=item.optJSONArray("genres");
+                String title=fold(item.getString("title")),tags=genres==null?"":fold(genres.join(" "));
+                // Changes to offers, artwork and ratings do not affect the FTS index.
+                if(prior!=null&&title.equals(prior[1])&&tags.equals(prior[2])){
+                    db.execSQL("UPDATE entries SET payload=? WHERE scope=? AND category=? AND item=?",
+                        new Object[]{payload,scope,category,key});
+                    changes++;
+                    continue;
+                }
                 db.delete("entries","scope=? AND category=? AND item=?",new String[]{scope,category,key});
                 db.execSQL("INSERT INTO entries(scope,category,item,payload) VALUES(?,?,?,?)",new Object[]{scope,category,key,payload});
-                JSONArray genres=item.optJSONArray("genres");
                 db.execSQL("INSERT INTO terms(docid,title,genres) VALUES(last_insert_rowid(),?,?)",
-                    new Object[]{fold(item.getString("title")),genres==null?"":fold(genres.join(" "))});
+                    new Object[]{title,tags});
                 changes++;
             }
             for(String key:before.keySet()){
@@ -88,21 +100,18 @@ final class CatalogIndex {
         long now=System.currentTimeMillis();
         String match=q.replace(" ","* ")+"*";
         List<String> titles=new ArrayList<>(),keys=new ArrayList<>();
-        Set<String> seen=new HashSet<>();
-        String sql="SELECT e.rowid,e.item,terms.title FROM terms JOIN entries e ON e.rowid=terms.docid "+
-            "JOIN batches b ON e.scope=b.scope AND e.category=b.category "+
-            "WHERE terms MATCH ? AND e.scope=? AND b.stamp BETWEEN ? AND ? ORDER BY b.stamp DESC,e.rowid LIMIT 120";
-        try(Cursor c=db.rawQuery(sql,new String[]{match,scope,Long.toString(now-TTL),Long.toString(now)})){
-            while(c.moveToNext())if(seen.add(c.getString(1))){
-                keys.add(c.getString(0));titles.add(c.getString(2));
-            }
-        }
+        long from=now-TTL;
+        candidates(scope,from,now,match,titles,keys);
+        // A spelling error never reaches the ranker through a prefix-only MATCH.
+        // Retry on a bounded list of titles, without loading every JSON payload.
+        boolean fallback=keys.isEmpty()&&q.length()>=4;
+        if(fallback)candidates(scope,from,now,null,titles,keys);
         if(keys.isEmpty())return "[]";
         char[] scores=CatalogRank.rank(titles,q,nativeMode);
-        // Fetch full metadata only for the five winners. Genre-only hits rank last.
-        List<String> best=new ArrayList<>(5);
-        for(int s=6;s>=0&&best.size()<5;s--)for(int i=0;i<keys.size()&&best.size()<5;i++)
+        List<String> best=new ArrayList<>(RESULTS);
+        for(int s=6;s>=(fallback?1:0)&&best.size()<RESULTS;s--)for(int i=0;i<keys.size()&&best.size()<RESULTS;i++)
             if(scores[i]==s)best.add(keys.get(i));
+        if(best.isEmpty())return "[]";
         Map<String,String> data=new HashMap<>();
         try(Cursor c=db.rawQuery("SELECT rowid,payload FROM entries WHERE rowid IN ("+TextUtils.join(",",best)+")",null)){
             while(c.moveToNext())data.put(c.getString(0),c.getString(1));
@@ -110,6 +119,20 @@ final class CatalogIndex {
         List<String> hits=new ArrayList<>();
         for(String key:best)if(data.containsKey(key))hits.add(data.get(key));
         return "["+TextUtils.join(",",hits)+"]";
+    }
+    private void candidates(String scope,long from,long now,String match,List<String> titles,List<String> keys){
+        Set<String> seen=new HashSet<>();
+        String sql="SELECT e.rowid,e.item,terms.title FROM terms JOIN entries e ON e.rowid=terms.docid "+
+            "JOIN batches b ON e.scope=b.scope AND e.category=b.category "+
+            "WHERE e.scope=? AND b.stamp BETWEEN ? AND ? "+(match==null?"":"AND terms MATCH ? ")+
+            "ORDER BY b.stamp DESC,e.rowid LIMIT 120";
+        String[] args=match==null?new String[]{scope,Long.toString(from),Long.toString(now)}:
+            new String[]{scope,Long.toString(from),Long.toString(now),match};
+        try(Cursor c=db.rawQuery(sql,args)){
+            while(c.moveToNext())if(seen.add(c.getString(1))){
+                keys.add(c.getString(0));titles.add(c.getString(2));
+            }
+        }
     }
     void clear(){close();SQLiteDatabase.deleteDatabase(file);}
     void close(){if(db!=null){db.close();db=null;}}

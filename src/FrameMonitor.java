@@ -74,6 +74,7 @@ final class FrameMonitor {
         @Override public void onFrameMetricsAvailable(Window ignored,FrameMetrics data,int dropped){
             if(data.getMetric(FrameMetrics.FIRST_DRAW_FRAME)!=0)return;
             long now=SystemClock.uptimeMillis();
+            if(policy.sampleDue(now))policy.cpu(now,android.os.Process.getElapsedCpuTime());
             policy.dropped(dropped,now);
             policy.frame(data.getMetric(FrameMetrics.TOTAL_DURATION),now);
             publish();
