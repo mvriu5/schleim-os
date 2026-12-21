@@ -48,8 +48,9 @@ final class Launcher {
     static final String[] TABS={"Entdecken","Neu","Filme","Serien","Merkliste","Für dich","Meine Dienste","Suche","Verlauf","Neu bei mir"};
     static final String[] CODES={"nfx","prv","dnp","wow","atv","pmp","hbo","rtl","joy","ard","zdf","crn","mgn","mubi","ytp"};
     static final String[] SERVICES={"Netflix","Prime Video","Disney+","WOW","Apple TV+","Paramount+","HBO Max","RTL+","Joyn","ARD","ZDF","Crunchyroll","MagentaTV","MUBI","YouTube Premium"};
-    static final String[] HOME={"Suche","Merkliste","Apps","Cast","Einstellungen"};
-    static final String[] APP={"Startseite","Browser","Appstore","Einstellungen"};
+    // The logo is the wraparound target immediately left of the first button.
+    static final String[] HOME={"Suche","Merkliste","Apps","Cast","Einstellungen","Slime Merge"};
+    static final String[] APP={"Startseite","Browser","Appstore","Einstellungen","Slime Merge"};
     static final String[] ORDER={"Netflix","Prime Video","YouTube","Disney+","Spotify","ARD Mediathek","ZDF","Joyn","Plex","Silk","Twitch","WOW"};
     final Home host;
     final Home.Bridge bridge;
@@ -745,6 +746,7 @@ final class Launcher {
             case "Merkliste":shelf(4,false);break;
             case "Apps":screen="apps";nav=apps.length()==0?3:-1;break;
             case "Cast":cast();break;
+            case "Slime Merge":host.playMerge();break;
             case "Einstellungen":panels.settings();break;
             case "Startseite":home();break;
             case "Browser":bridge.shortcut("browser");break;
@@ -898,7 +900,7 @@ final class Launcher {
         float[] widths=app?new float[]{137,120,128,173}:new float[]{113,132,100,98,173};
         float x=1204;
         for(float w:widths)x-=w;
-        for(int i=0;i<names.length;i++){
+        for(int i=0;i<widths.length;i++){
             a.put(arr(x/1280,37f/1280,widths[i]/1280,45f/1280,names[i],app?i+4:i==4?7:i));
             x+=widths[i];
         }
@@ -990,6 +992,7 @@ final class Launcher {
             boolean app=screen.equals("apps");
             if(y<95){
                 JSONArray cells=bar(app);
+                if(x>=60&&x<=134){nav=cells.length();input(23,null);return;}
                 for(int i=0;i<cells.length();i++){
                     JSONArray cell=cells.optJSONArray(i);
                     if(x>=1280*cell.optDouble(0)&&x<=1280*(cell.optDouble(0)+cell.optDouble(2))){nav=i;input(23,null);return;}

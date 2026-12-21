@@ -13,6 +13,7 @@ SchleimOS bringt Filme und Serien aus deinen Streamingdiensten auf eine gemeinsa
 | Taste | Was passiert |
 | --- | --- |
 | ↑ auf der Startseite | Suche, Merkliste, Apps, Cast und Einstellungen öffnen |
+| ↑ ← OK auf der Startseite | Slime Merge über das Slime-Logo starten. Mit ← → zielen, mit OK fallen lassen und mit Zurück pausieren |
 | ↓ auf der Startseite | In Filmen, Serien, Neuheiten und Empfehlungen stöbern |
 | OK | Details, Anbieter und ähnliche Titel ansehen |
 | OK halten | Einen Titel merken, als gesehen markieren oder den Trailer öffnen |

@@ -23,7 +23,6 @@ final class NativePage extends View {
     private final TextPaint p=new TextPaint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
     private final Rect source=new Rect();
     private final RectF target=new RectF();
-    private final Path logo=new Path();
     private final android.util.SparseArray<Shader> rims=new android.util.SparseArray<>();
     private final StaticLayout[] layouts=new StaticLayout[40];
     private final String[] layoutText=new String[layouts.length];
@@ -85,9 +84,6 @@ final class NativePage extends View {
         };
         overlay.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         overlay.setVisibility(INVISIBLE);
-        logo.moveTo(6,65);logo.quadTo(14,15,50,15);logo.quadTo(86,15,94,65);
-        logo.quadTo(99,93,76,86);logo.quadTo(65,78,55,86);logo.quadTo(50,91,45,86);
-        logo.quadTo(35,78,24,86);logo.quadTo(1,93,6,65);
         setVisibility(INVISIBLE);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
     }
@@ -322,16 +318,7 @@ final class NativePage extends View {
             for(int i=0;i<STARS.length;i+=2)c.drawCircle(STARS[i],STARS[i+1],1.2f,p);
         }
     }
-    private void mark(){
-        // mark.svg, in its original 100-unit coordinate system.
-        c.save();c.translate(70,34);c.scale(.531f,.531f);
-        fill(0xff79ffcf);c.drawPath(logo,p);
-        p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeWidth(9);fill(0xff082435);
-        c.drawLine(36,47,36,57,p);c.drawLine(64,47,64,57,p);
-        p.setStrokeWidth(5);fill(WHITE);c.drawLine(24,39,33,30,p);c.restore();
-    }
     private void header(){
-        mark();
         JSONArray cells=model.optJSONArray("bar");
         if(cells!=null&&cells.length()>=4){
             float left=(float)cells.optJSONArray(0).optDouble(0)*1280-5;

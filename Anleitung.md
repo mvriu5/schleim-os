@@ -24,6 +24,7 @@ Alle 15 Kategorien öffnen zuerst SchleimOS. Für 12 davon gibt es zusammen 20 n
 ## Mit der Fernbedienung
 
 - **Startseite** – Mit ← → zwischen Details und Merkliste wechseln und mit OK bestätigen. ↑ öffnet die Leiste mit Suche, Merkliste, Apps, Cast und Einstellungen. Auch ohne Katalog erreichst du hier deine Apps.
+- **Slime Merge** – Auf der Startseite ↑ drücken, von „Suche“ mit ← zum hüpfenden Slime-Logo wechseln und mit OK starten. Mit ← → zielen und mit OK fallen lassen. Zwei gleiche Schleime verschmelzen zur nächsten Stufe. Schnelle Ketten bringen Bonuspunkte. Zwei Schleime der höchsten Stufe lösen sich auf. Bleibt der Stapel zwei Sekunden über der Linie, endet die Runde. Zurück pausiert, OK setzt fort, zweimal Zurück verlässt das Spiel. Der Rekord bleibt auf dem Gerät.
 - **↓ beim Titel** – In „Entdecken“ stöbern. Über die Reiter erreichst du auch Neuheiten, Filme, Serien und „Für dich“. In den Details kannst du bewerten, Trailer suchen und einen Anbieter öffnen. Manche Apps öffnen nur ihre Startseite.
 - **Beim Stöbern und in Suchtreffern** öffnet OK die Filmseite. Mit ▶ öffnest du den Titel direkt, wenn genau eine passende App zur Wahl steht. Andernfalls siehst du die Anbieter. Mit ☰ merkst du den Titel oder entfernst ihn. Die Suche zeigt auch Treffer außerhalb der ausgewählten Dienste.
 - **In „Entdecken“** bringt dich Zurück zunächst zu den Reitern und beim zweiten Drücken auf die Startseite. In der Suche kommst du aus der obersten Filmreihe mit ↑ wieder zur QWERTZ-Tastatur.

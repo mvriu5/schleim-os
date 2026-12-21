@@ -32,6 +32,23 @@ public class Home extends Activity {
     private PosterRow posters;
     private ArtworkLayer artwork;
     private Launcher ui;
+    private SlimeMerge game;
+    private android.widget.FrameLayout surface;
+    private android.widget.FrameLayout launcherViews;
+
+    void playMerge(){
+        ui.pause();
+        focus.clear();
+        launcherViews.setVisibility(View.INVISIBLE);
+        game=new SlimeMerge(this);
+        surface.addView(game);
+    }
+    private void closeMerge(){
+        surface.removeView(game);
+        game=null;
+        launcherViews.setVisibility(View.VISIBLE);
+        ui.resume(false,false);
+    }
     private final Bridge bridge=new Bridge();
     private volatile Map<String,Intent> targets=Collections.emptyMap();
     private boolean ready,resumed,pendingHome;
@@ -65,7 +82,7 @@ public class Home extends Activity {
     private Controls controls;
     private volatile Remote remote;
     private volatile SoundPool sounds;
-    private int tick,confirm;
+    private int tick,confirm,slimeLand,slimeMerge;
     private long paused;
     private boolean dirty=true;
     private String displayedApps;
@@ -79,6 +96,7 @@ public class Home extends Activity {
         @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] devices) {
             if (isDestroyed() || !hdmi(devices)) return;
             hdmiLost = true;
+            if(game!=null)game.pause();
             if(frames!=null)frames.stop();
             focus.clear();
             ui.pause();
@@ -131,13 +149,15 @@ public class Home extends Activity {
         focus.clear();
         focus.measure=getIntent().getBooleanExtra("measureFocus",false);
         NavigationMetrics.start(getWindow(),focus.measure,startedAt);
-        android.widget.FrameLayout surface=new android.widget.FrameLayout(this);
-        surface.addView(artwork);
-        surface.addView(page);
-        surface.addView(page.overlay);
+        surface=new android.widget.FrameLayout(this);
+        launcherViews=new android.widget.FrameLayout(this);
+        surface.addView(launcherViews);
+        launcherViews.addView(artwork);
+        launcherViews.addView(page);
+        launcherViews.addView(page.overlay);
         page.loadIcons(focus);
-        surface.addView(posters);
-        surface.addView(focus);
+        launcherViews.addView(posters);
+        launcherViews.addView(focus);
         setContentView(surface);
         controls=new Controls(focus::active,this::input);
         backups=new BackupManager(prefs,()->runOnUiThread(()->{
@@ -162,14 +182,17 @@ public class Home extends Activity {
     private void input(int code,String text){
         if(!ready||!resumed||hdmiLost||isDestroyed())return;
         NavigationMetrics.key(code);
-        ui.input(code,text);
+        if(game!=null){
+            if(game.input(code))closeMerge();
+            if(code==21||code==22||code==23||code==104)return;
+        }else ui.input(code,text);
         if(clickSounds)bridge.click(code==KeyEvent.KEYCODE_DPAD_CENTER);
     }
     private void notice(String text){
         runOnUiThread(()->{if(!isDestroyed())Toast.makeText(this,text,Toast.LENGTH_SHORT).show();});
     }
     private void prepareSounds(){
-        sounds=new SoundPool.Builder().setMaxStreams(2).setAudioAttributes(new AudioAttributes.Builder()
+        sounds=new SoundPool.Builder().setMaxStreams(4).setAudioAttributes(new AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()).build();
         if(ui.cfg.optBoolean("sound",true)){
             try(android.content.res.AssetFileDescriptor fd=getAssets().openFd("start.wav")){
@@ -181,6 +204,20 @@ public class Home extends Activity {
         }
         tick=sounds.load(this,getResources().getIdentifier("tick","raw",getPackageName()),1);
         confirm=sounds.load(this,getResources().getIdentifier("confirm","raw",getPackageName()),1);
+        slimeLand=sounds.load(this,getResources().getIdentifier("slime_land","raw",getPackageName()),1);
+        slimeMerge=sounds.load(this,getResources().getIdentifier("slime_merge","raw",getPackageName()),1);
+    }
+    private void gameSound(int sample,float gain,int priority,float rate){
+        SoundPool pool=sounds;
+        if(clickSounds&&resumed&&!hdmiLost&&pool!=null&&sample!=0)
+            pool.play(sample,gain,gain,priority,0,rate);
+    }
+    void aimSound(){gameSound(tick,.075f,1,.78f);}
+    void landSound(int level,float speed){
+        gameSound(slimeLand,.15f+.17f*Math.min(1,speed/1100),2,1.12f-.07f*level);
+    }
+    void mergeSound(int level,int combo){
+        gameSound(slimeMerge,.34f,3,.94f+.025f*level+.105f*Math.min(5,combo-1));
     }
 
     private byte[] picture(Drawable d, boolean banner) {
@@ -535,7 +572,10 @@ public class Home extends Activity {
         NavigationMetrics.enabled(focus.measure);
         if(ready&&Intent.ACTION_MAIN.equals(intent.getAction())&&intent.hasCategory(Intent.CATEGORY_HOME)){
             HomeReturn.arrived();
-            if(resumed&&!hdmiLost)ui.home();
+            if(resumed&&!hdmiLost){
+                if(game!=null)closeMerge();
+                ui.home();
+            }
             else pendingHome=true;
         }
     }
@@ -558,6 +598,12 @@ public class Home extends Activity {
         // The initial scene is already chosen in Launcher.start().
         boolean rotate=paused!=0&&android.os.SystemClock.elapsedRealtime()-paused>60000;
         paused=0;
+        if(game!=null){
+            if(!returning)return;
+            surface.removeView(game);
+            game=null;
+            launcherViews.setVisibility(View.VISIBLE);
+        }
         ui.resume(returning,rotate);
     }
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
@@ -577,8 +623,10 @@ public class Home extends Activity {
     @Override public void onWindowFocusChanged(boolean focus){
         super.onWindowFocusChanged(focus);
         if(!focus&&controls!=null)controls.pause();
+        if(!focus&&game!=null)game.pause();
     }
     @Override protected void onPause() {
+        if(game!=null)game.pause();
         ui.pause();
         paused=android.os.SystemClock.elapsedRealtime(); resumed=false; trailerRequest++;
         if(frames!=null)frames.stop();
