@@ -53,6 +53,7 @@ final class FrameMonitor {
 
     private final class Session implements Window.OnFrameMetricsAvailableListener {
         final FramePolicy policy=new FramePolicy();
+        long lastVsync;
         int pressure=-1,heat,lastHeat=-1;
         Runnable unsubscribe;
         final Runnable recovery=()->{
@@ -76,7 +77,13 @@ final class FrameMonitor {
             long now=SystemClock.uptimeMillis();
             if(policy.sampleDue(now))policy.cpu(now,android.os.Process.getElapsedCpuTime());
             policy.dropped(dropped,now);
-            policy.frame(data.getMetric(FrameMetrics.TOTAL_DURATION),now);
+            // The duration includes waiting for the display, so a full pipeline looks slow
+            // although every refresh is served. Only a gap between two refreshes is a real miss.
+            long vsync=Build.VERSION.SDK_INT>=26?data.getMetric(FrameMetrics.VSYNC_TIMESTAMP):0;
+            long gap=vsync-lastVsync;
+            lastVsync=vsync;
+            policy.frame(data.getMetric(FrameMetrics.TOTAL_DURATION),now,
+                Motion.active(now)&&gap>28000000L&&gap<200000000L);
             publish();
         }
         void thermal(int status){

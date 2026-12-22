@@ -29,15 +29,18 @@ final class FramePolicy {
 
     int level(){return level;}
     static int thermalFloor(int status){return status>=4?3:status>=3?2:status>=2?1:0;}
-    void frame(long durationNs,long now){
+    void frame(long durationNs,long now){frame(durationNs,now,false);}
+    /** Skipped refreshes inside a movement are visible even when each frame is short. */
+    void frame(long durationNs,long now,boolean skipped){
         if(durationNs<=0)return;
-        if(durationNs>50000000L)slow++;
+        if(skipped||durationNs>50000000L)slow++;
         if(durationNs>=110000000L)stalls++;
         if(++frames<WINDOW)return;
         if(slow>=6||stalls>=2||busySamples>=2&&now-sampleAt<1500&&slow>=3){
             stress(now);
             clean=0;
-            if(level<2&&(level==0||now-changed>=1000)){
+            // The last step removes every effect. It needs a longer proof than the first two.
+            if(level<3&&(level==0||now-changed>=(level==2?3000:1000))){
                 level++;
                 changed=now;
             }
@@ -47,7 +50,7 @@ final class FramePolicy {
         frames=slow=stalls=0;
     }
     void memory(long now){
-        level=2;
+        level=Math.max(2,level);
         stress(now);
         changed=now;
         clean=frames=slow=stalls=0;

@@ -25,7 +25,25 @@ final class MediaCache {
         +"[^/?#\\\\\\p{Cntrl}\\s]+[.](webp|jpe?g|png)");
     private static final char[] HEX="0123456789abcdef".toCharArray();
     private final Disk images, catalogs;
-    private final Map<String,FutureTask<Art>> loads=new HashMap<>();
+    private final Map<String,Load> loads=new HashMap<>();
+    /** One download per address. It stops early only when every caller has lost interest. */
+    private final class Load extends FutureTask<Art> {
+        private final List<java.util.function.BooleanSupplier> callers;
+        private boolean abandoned;
+        Load(String address,long version,List<java.util.function.BooleanSupplier> callers){
+            super(()->load(address,version,callers));
+            this.callers=callers;
+        }
+    }
+    private boolean wanted(List<java.util.function.BooleanSupplier> callers){
+        synchronized(recent){
+            for(int i=0;i<callers.size();i++)if(callers.get(i).getAsBoolean())return true;
+            for(Load load:loads.values())if(load.callers==callers)load.abandoned=true;
+            return false;
+        }
+    }
+    private static final java.util.function.BooleanSupplier ALWAYS=()->true;
+    final AtomicLong cancelled=new AtomicLong(), merged=new AtomicLong();
     private final int memoryLimit=(int)Math.max(MIB,Math.min(3*MIB,Runtime.getRuntime().maxMemory()/40));
     private long reducedUntil;
     // Keep only compressed artwork. The byte limit includes images in both resolutions.
@@ -111,6 +129,8 @@ final class MediaCache {
             return new JSONObject().put("requests",requests.get()).put("hits",hits.get())
                 .put("networkBytes",networkBytes.get()).put("catalogRequests",catalogRequests.get())
                 .put("catalogHits",catalogHits.get()).put("imageBytes",images.size())
+                .put("cancelled",cancelled.get()).put("merged",merged.get())
+                .put("decodes",Pixels.decodes.get()).put("reused",Pixels.reused.get())
                 .put("catalogBytes",catalogs.size()).put("imageBudget",images.budget).toString();
         }catch(Exception e){return "{}";}
     }
@@ -178,15 +198,19 @@ final class MediaCache {
         }
         return images.get(keyFor(address),Long.MAX_VALUE,limit);
     }
-    ByteArrayInputStream image(Uri u){
-        Art result=request(u==null?null:u.toString(),false);
+    ByteArrayInputStream image(Uri u){return image(u,ALWAYS);}
+    ByteArrayInputStream image(Uri u,java.util.function.BooleanSupplier wanted){
+        Art result=request(u==null?null:u.toString(),false,wanted);
         return result==null?failed():result.stream();
     }
-    void prefetch(String url){request(url,true);}
-    private Art request(String raw,boolean speculative){
+    void prefetch(String url){prefetch(url,ALWAYS);}
+    void prefetch(String url,java.util.function.BooleanSupplier wanted){request(url,true,wanted);}
+    /** True when showing this picture needs no connection. Runs on a worker only. */
+    boolean available(String url){return cachedArtwork(url)!=null;}
+    private Art request(String raw,boolean speculative,java.util.function.BooleanSupplier wanted){
         if(raw==null||raw.length()>1024||!ART.matcher(raw).matches())return null;
         final String address=lite?small(raw):raw;
-        FutureTask<Art> task;
+        Load task;
         boolean owner;
         synchronized(recent){
             // Speculation never waits for another worker or competes with a
@@ -197,12 +221,13 @@ final class MediaCache {
             Art cached=recent.get(address);
             if(cached!=null){hits.incrementAndGet();return cached;}
             task=loads.get(address);
-            owner=task==null;
+            owner=task==null||task.abandoned;
             if(owner){
-                long version=images.generation;
-                task=new FutureTask<>(()->load(address,version));
+                List<java.util.function.BooleanSupplier> callers=new ArrayList<>(2);
+                callers.add(wanted);
+                task=new Load(address,images.generation,callers);
                 loads.put(address,task);
-            }
+            }else{task.callers.add(wanted);merged.incrementAndGet();}
         }
         // No worker waits for another unrelated URL, including hash collisions.
         try{
@@ -218,7 +243,7 @@ final class MediaCache {
             if(owner)synchronized(recent){loads.remove(address,task);}
         }
     }
-    private Art load(String address,long version){
+    private Art load(String address,long version,List<java.util.function.BooleanSupplier> callers){
         String key=keyFor(address);
         int limit=address.contains("/poster/")?POSTER_LIMIT:IMAGE_LIMIT;
         // Artwork IDs are versioned. Reuse an existing file without revalidation.
@@ -226,7 +251,8 @@ final class MediaCache {
         String type=detect(data);
         boolean fresh=type==null;
         if(fresh){
-            try{data=download(address);type=detect(data);}
+            if(!wanted(callers)){cancelled.incrementAndGet();return null;}
+            try{data=download(address,callers);type=detect(data);}
             catch(IOException|RuntimeException unavailable){type=null;}
             if(type==null){
                 // A data-saver copy may still be available when offline.
@@ -247,7 +273,7 @@ final class MediaCache {
         }
         return art;
     }
-    private byte[] download(String address)throws IOException{
+    private byte[] download(String address,List<java.util.function.BooleanSupplier> callers)throws IOException{
         HttpURLConnection conn=(HttpURLConnection)new URL(address).openConnection();
         conn.setConnectTimeout(3200);
         conn.setReadTimeout(4200);
@@ -264,8 +290,14 @@ final class MediaCache {
             try(DataInputStream in=new DataInputStream(conn.getInputStream())){
                 if(len>0){
                     byte[] data=new byte[(int)len];
-                    in.readFully(data);
-                    networkBytes.addAndGet(len);
+                    for(int at=0;at<data.length;){
+                        int n=in.read(data,at,Math.min(16384,data.length-at));
+                        if(n<0)throw new EOFException();
+                        at+=n;
+                        networkBytes.addAndGet(n);
+                        // Finish a download that is nearly complete. It is useful on the way back.
+                        if(at<data.length*3/4&&!wanted(callers)){cancelled.incrementAndGet();return null;}
+                    }
                     complete=true;
                     return data;
                 }

@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="de.schleimos.tv" android:versionCode="27" android:versionName="6.1.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="de.schleimos.tv" android:versionCode="28" android:versionName="6.2.0">
  <uses-sdk android:minSdkVersion="25" android:targetSdkVersion="28"/>
  <uses-permission android:name="android.permission.INTERNET"/>
  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
@@ -6,7 +6,7 @@
  <uses-feature android:name="android.hardware.bluetooth" android:required="false"/>
  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
  <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
- <application android:label="SchleimOS" android:icon="@drawable/icon" android:banner="@drawable/banner" android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
+ <application android:label="SchleimOS" android:icon="@drawable/icon" android:banner="@drawable/banner" android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@style/Launcher">
   <service android:name=".HomeReturn" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
       android:label="SchleimOS · Zur Startseite" android:exported="true">
    <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>

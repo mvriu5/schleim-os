@@ -124,6 +124,32 @@ public final class MediaCacheTest {
             cold.clear();
             check(cold.cachedArtwork(small)==null,"Clear local fallback");
             System.out.println("OK  local artwork fallback and speculative request suppression");
+            Method request=MediaCache.class.getDeclaredMethod("request",String.class,boolean.class,
+                java.util.function.BooleanSupplier.class);
+            request.setAccessible(true);
+            java.util.concurrent.atomic.AtomicBoolean wanted=new java.util.concurrent.atomic.AtomicBoolean();
+            check(request.invoke(cold,large,false,(java.util.function.BooleanSupplier)wanted::get)==null,"Skipped picture");
+            check(cold.cancelled.get()==1&&((java.util.Map<?,?>)field(cold,"loads")).isEmpty(),"No connection for skipped content");
+            // A second reader of the same address joins the running request.
+            Class<?> type=Class.forName("de.schleimos.tv.MediaCache$Load");
+            Constructor<?> make=type.getDeclaredConstructor(MediaCache.class,String.class,long.class,java.util.List.class);
+            make.setAccessible(true);
+            java.util.List<java.util.function.BooleanSupplier> callers=new java.util.ArrayList<>();
+            callers.add(wanted::get);
+            Object running=make.newInstance(cold,large,cold.imageStamp(),callers);
+            @SuppressWarnings("unchecked")
+            java.util.Map<String,Object> loads=(java.util.Map<String,Object>)field(cold,"loads");
+            Object lock=field(cold,"recent");
+            synchronized(lock){loads.put(large,running);}
+            java.util.concurrent.FutureTask<Object> second=new java.util.concurrent.FutureTask<>(
+                ()->request.invoke(cold,large,false,(java.util.function.BooleanSupplier)wanted::get));
+            new Thread(second).start();
+            for(int i=0;i<300&&cold.merged.get()==0;i++)Thread.sleep(10);
+            check(cold.merged.get()==1,"Joined request");
+            synchronized(lock){check(callers.size()==2,"Both readers count");}
+            ((Runnable)running).run();
+            check(second.get(3,TimeUnit.SECONDS)==null&&cold.cancelled.get()==2,"One shared cancellation");
+            System.out.println("OK  cancelled and merged picture requests");
         } finally {
             for(File folder:temp.listFiles()){
                 for(File item:folder.listFiles())Files.delete(item.toPath());

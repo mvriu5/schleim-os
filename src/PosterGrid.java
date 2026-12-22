@@ -20,11 +20,28 @@ final class PosterGrid {
     private boolean active,motion,measure;
     private long started,slide,lastMove;
     private float distance,duration=96f;
+    // A travelling poster leaves its place in the grid empty until it lands.
+    private int hidden=-1;
+    void hide(int index){if(hidden!=index){hidden=index;owner.repaint();owner.refreshSelection();}}
+    // Unselected cards step back slightly. Part of the recorded picture, not an extra layer.
+    private boolean dim=true;
+    void dim(boolean value){if(dim!=value){dim=value;owner.repaint();}}
+    /** The next frame is the first one after another app was in front. */
+    void returned(){
+        if(!active)return;
+        started=SystemClock.uptimeMillis();
+        owner.repaint();
+    }
+    boolean ready(){
+        if(id==0||count==0)return false;
+        for(int i=top;i<Math.min(count,top+COLS);i++)if(!resident(i,true))return false;
+        return true;
+    }
 
     PosterGrid(PosterRow owner){this.owner=owner;}
     void clear(){
         tiles.clear();
-        active=false;id=top=0;slide=started=lastMove=0;
+        active=false;id=top=0;slide=started=lastMove=0;hidden=-1;
     }
     int top(){return top;}
     int count(){return count;}
@@ -41,10 +58,10 @@ final class PosterGrid {
         if(token==id)return;
         tiles.clear();id=token;active=false;slide=0;
         started=SystemClock.uptimeMillis();
-        owner.invalidate();
+        owner.repaint();
     }
     Bitmap selection(int index){
-        if(!active||slide!=0||index<top||index>=top+visible)return null;
+        if(!active||slide!=0||index==hidden||index<top||index>=top+visible)return null;
         Tile tile=tiles.get(index);
         return tile==null?null:tile.image;
     }
@@ -103,10 +120,12 @@ final class PosterGrid {
             boolean glide=active&&motion&&Math.abs(delta)==1&&
                 interval>=55&&complete(next)&&complete(top);
             distance=Math.max(-1.25f,Math.min(1.25f,delta+previous));
-            duration=Math.min(96f,Math.max(40f,interval-16f));
-            slide=glide?now:0;
+            int longest=Motion.ms(Motion.SCROLL);
+            duration=Math.min(longest,Math.max(40f,interval-16f));
+            slide=glide&&longest>0?now:0;
+            if(slide!=0)Motion.start(Motion.SCROLL,now);
             top=next;started=now;
-            owner.invalidate();
+            owner.repaint();
         }
     }
     void put(int index,Bitmap image,String label){
@@ -115,7 +134,7 @@ final class PosterGrid {
         tiles.put(index,new Tile(image,label));
         if(index>=top&&index<top+visible){
             if(active&&index==owner.selectedIndex()&&slide==0)owner.refreshSelection();
-            owner.invalidate();
+            owner.repaint();
         }
     }
     void draw(Canvas canvas,Paint paint,RectF box){
@@ -139,7 +158,9 @@ final class PosterGrid {
         int start=shift>0?Math.max(0,top-5):top;
         int end=Math.min(count,top+visible+(shift<0?5:0));
         int images=0;
+        boolean shaded=dim&&vertical;
         for(int i=start;i<end;i++){
+            if(i==hidden){if(i>=top&&i<top+visible&&resident(i,true))images++;continue;}
             owner.bounds(box,i,false);
             if(vertical){
                 box.offset(0,(GridNavigation.relativeRow(i,top)+shift)*.266f*w);
@@ -148,6 +169,7 @@ final class PosterGrid {
             }
             Tile tile=tiles.get(i);
             if(tile!=null&&tile.image!=null){
+                paint.setAlpha(shaded?226:255);
                 canvas.drawBitmap(tile.image,null,box,paint);
                 if(i>=top&&i<top+visible)images++;
             }else{
@@ -162,12 +184,13 @@ final class PosterGrid {
                 }
             }
         }
+        paint.setAlpha(255);
         if(vertical)canvas.drawRect(0,.4525f*w,w,.517f*w,shade);
         canvas.restore();
         if(measure)NavigationMetrics.grid(kind,top,images,Math.min(visible,count-top));
         if(!active){active=true;owner.presented(id);owner.refreshSelection();}
         else if(moving&&slide==0)owner.refreshSelection();
-        if(slide!=0)owner.postInvalidateOnAnimation();
+        if(slide!=0)owner.nextFrame();
         if(measure&&started!=0&&slide==0&&complete(top)){
             android.util.Log.i("SchleimGrid","kind="+kind+" top="+top+" images="+images+"/"+Math.min(visible,count-top)
                 +" settled_ms="+(now-started));

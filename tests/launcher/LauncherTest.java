@@ -10,13 +10,83 @@ public class LauncherTest {
     final NativePage page=new NativePage();
     final PosterRow posters=new PosterRow();
     final GridFocus focus=new GridFocus();
-    final Launcher ui=new Launcher(host,bridge,page,new ArtworkLayer(),new DetailLayer(),posters,focus);
+    final SharedPoster shared=new SharedPoster();
+    final Launcher ui=new Launcher(host,bridge,page,new ArtworkLayer(),new DetailLayer(),posters,focus,shared);
     static JSONObject film(int id,String service,String kind){
         return obj("title","Film "+id,"id","id"+id,"type","Film","year",2025,
             "offers",arr(obj("provider",service,"kind",kind,"name",service)));
     }
-    void keys(int... codes){for(int code:codes)ui.input(code,null);}
+    void keys(int... codes){for(int code:codes){android.os.SystemClock.now+=300;ui.input(code,null);}}
     void screen(String mode){assert mode.equals(page.model.optString("mode")):page.model;}
+    /** The saved place survives a new process, also with a changed catalogue. */
+    static void session(){
+        LauncherTest a=new LauncherTest();
+        JSONArray items=new JSONArray();
+        for(int i=0;i<40;i++)items.put(film(i,"nfx","Abo"));
+        a.ui.start(null);a.ui.resume(false,false);
+        a.ui.result("network",a.bridge.ids.get("popular"),items,false);
+        a.keys(20,20,20,22,22);
+        assert a.focus.index==12;
+        a.keys(23);a.screen("details");assert a.shared.open;
+        a.ui.pause();
+        String saved=a.host.prefs.get("session");
+        assert parse(saved).optInt("v")==1&&!saved.contains("query");
+        // Two new titles moved every index. The saved id wins.
+        JSONArray changed=arr(film(90,"nfx","Abo"),film(91,"nfx","Abo"));
+        for(int i=0;i<40;i++)changed.put(items.opt(i));
+        LauncherTest b=new LauncherTest();
+        b.host.prefs.put("session",saved);
+        b.ui.start(null);b.ui.resume(false,false);
+        b.screen("details");
+        assert b.page.description.equals("Film 12");
+        b.ui.result("network",b.bridge.ids.get("popular"),changed,false);
+        b.keys(4);
+        b.screen("shelf");assert b.focus.index==14&&b.page.description.equals("Film 12"):b.focus.index;
+        // Directly on the shelf: a five-title preview must not show another row first.
+        a.ui.resume(false,false);a.keys(4);a.ui.pause();
+        LauncherTest c=new LauncherTest();
+        c.host.prefs.put("session",a.host.prefs.get("session"));
+        c.ui.start(null);c.ui.resume(false,false);
+        c.ui.result("snapshot",c.bridge.ids.get("popular"),arr(items.opt(0),items.opt(1)),true);
+        assert !c.focus.hasCards();
+        c.ui.result("network",c.bridge.ids.get("popular"),changed,false);
+        assert c.focus.index==14&&c.page.description.equals("Film 12");
+        // Too old, another boot, another format or an unreadable text start on the home page.
+        JSONObject old=parse(saved);
+        for(JSONObject bad:new JSONObject[]{parse(old.toString()).put("up",-1800001L),
+            parse(old.toString()).put("up",900000L),parse(old.toString()).put("v",2),parse("{\"v\":1,\"screen\":7}"),parse("x")}){
+            LauncherTest d=new LauncherTest();
+            d.host.prefs.put("session",bad.toString());
+            d.ui.start(null);d.ui.resume(false,false);d.screen("home");
+        }
+        System.out.println("OK  Session after process loss, moved title, short preview, rejected states");
+    }
+    void transitions(){
+        JSONArray items=new JSONArray();
+        for(int i=0;i<40;i++)items.put(film(i,"nfx","Abo"));
+        ui.start(null);ui.resume(false,false);
+        ui.result("network",bridge.ids.get("popular"),items,false);
+        keys(20);assert page.kind==Transition.UP;
+        keys(23);assert page.kind==Transition.OPEN;
+        keys(4);assert page.kind==Transition.CLOSE&&!shared.open;
+        keys(19,22);assert page.kind==Transition.LEFT;
+        keys(21);assert page.kind==Transition.RIGHT;
+        keys(4);assert page.kind==Transition.DOWN;
+        int before=page.renders;
+        ui.pause();ui.resume(false,false);
+        assert page.kind==Transition.NONE&&page.renders==before+1;
+        // Every key counts, even when each one interrupts the last movement.
+        for(int i=0;i<50;i++){keys(20,23,4,4);screen("home");}
+        // A quiet home page only waits for the next catalogue refresh, never every second.
+        page.runAt(1000);
+        assert page.scheduled.values().stream().noneMatch(ms->ms==1000):page.scheduled;
+        keys(20);
+        assert page.scheduled.values().stream().noneMatch(ms->ms==1000):page.scheduled;
+        int focused=posters.windows;
+        ui.pause();ui.resume(false,false);
+        assert posters.windows==focused;
+        System.out.println("OK  Spatial transitions, reversal, bound grid after resume, no permanent tick");
+    }
     void run(){
         JSONArray items=new JSONArray(),apps=new JSONArray();
         for(int i=0;i<100;i++)items.put(film(i,"nfx","Abo"));
@@ -166,5 +236,7 @@ public class LauncherTest {
     public static void main(String[] args){
         new LauncherTest().run();
         new LauncherTest().asyncRanking();
+        session();
+        new LauncherTest().transitions();
     }
 }

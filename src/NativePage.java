@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.*;
 import android.text.*;
 import android.view.View;
+import android.widget.FrameLayout;
 
 import java.io.InputStream;
 import java.util.concurrent.*;
@@ -11,7 +12,7 @@ import org.json.*;
 
 /** Native TV pages. Launcher owns selection and input.
  * Coordinates use the same 1280-wide design surface as the launcher. */
-final class NativePage extends View {
+final class NativePage extends FrameLayout {
     private static final String[] SKIES={"sky.webp","violet.webp","ember.webp","aurora.webp","ocean.webp"};
     private static final int WHITE=0xffffffff,INK=0xff101116;
     private static final Typeface MEDIUM=Typeface.create("sans-serif-medium",0);
@@ -36,7 +37,7 @@ final class NativePage extends View {
     private Bitmap sky,icons;
     private int skyIndex=-1,epoch;
     private JSONObject model;
-    private boolean contrast,active,firstFrame;
+    private boolean contrast,active;
     private String extra="",slide="";
     private Canvas c;
 
@@ -47,6 +48,177 @@ final class NativePage extends View {
         keyRow=row;keyColumn=column;
         overlay.invalidate();
     }
+    /** A recorded surface. It keeps its own model, so a leaving page never changes its content. */
+    private class Surface extends View {
+        JSONObject shown;
+        boolean moving;
+        Surface(){
+            super(NativePage.this.getContext());
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+        @Override public boolean hasOverlappingRendering(){return false;}
+        void paint(){}
+        @Override protected void onDraw(Canvas canvas){
+            if(shown==null)return;
+            JSONObject keep=model;
+            model=shown;
+            c=canvas;c.save();c.scale(getWidth()/1280f,getHeight()/720f);
+            paint();
+            c.restore();c=null;
+            model=keep;
+        }
+        void still(){
+            animate().cancel();
+            moving=false;
+            setTranslationX(0);setTranslationY(0);setScaleX(1);setScaleY(1);setAlpha(1);
+            if(getLayerType()!=LAYER_TYPE_NONE)setLayerType(LAYER_TYPE_NONE,null);
+        }
+        // An empty recording releases the pictures. Hidden views would keep them.
+        void drop(){still();shown=null;setAlpha(0);invalidate();}
+        void go(float alpha,float x,float y,int ms,Runnable end){
+            moving=true;
+            animate().alpha(alpha).translationX(x).translationY(y).setDuration(ms)
+                .setInterpolator(Motion.OUT).withEndAction(()->{moving=false;end.run();}).start();
+        }
+    }
+    /** Pictures and shades below the text. Fades as one texture, only while it is changing. */
+    private final class Ground extends Surface {
+        String look="",picture="";
+        @Override void paint(){ground();}
+        @Override void drop(){super.drop();look=picture="";}
+    }
+    private final class Sheet extends Surface {
+        boolean first;
+        @Override void paint(){
+            if(first){
+                first=false;
+                NavigationMetrics.presented(model.optString("mode"));
+            }
+            content();
+        }
+    }
+    /** Dims the untouched page below. Used by the quick menu and the title dialogs. */
+    private final class Dialog extends Surface {
+        @Override void paint(){
+            if(model.has("sheet"))sheet(model.optInt("x"));else panel();
+        }
+    }
+    private final Ground[] grounds={new Ground(),new Ground()};
+    private final Sheet[] sheets={new Sheet(),new Sheet()};
+    final Dialog dialog=new Dialog();
+    final View shade;
+    // Index of the current surface, and of the ground drawn above the other one.
+    private int ground,sheet,upper;
+    /** Tells the layers below whether anything of them can be seen. */
+    java.util.function.Consumer<Boolean> covered=hidden->{};
+    /** The scene that is already on screen, until the title page has its own larger picture. */
+    java.util.function.Function<String,Bitmap> scene=url->null;
+
+    @Override protected int getChildDrawingOrder(int count,int i){
+        return i<2?i==0?1-upper:upper:2+(i==2?1-sheet:sheet);
+    }
+    private static boolean opaque(JSONObject m){
+        String mode=m.optString("mode");
+        return !mode.equals("home")&&!mode.equals("shelf")&&(!mode.equals("search")||m.has("keys"));
+    }
+    private static boolean sky(JSONObject m){
+        String mode=m.optString("mode");
+        return m.has("keys")||mode.equals("apps")||mode.equals("saver")||mode.equals("panel");
+    }
+    // Everything the background depends on. An unchanged look is never recorded again.
+    private String look(JSONObject m){
+        String mode=m.optString("mode");
+        if(sky(m))return (m.has("keys")?"keys":mode)+m.optInt("scene")+m.optString("light")+m.optBoolean("stars");
+        if(mode.equals("details"))return "details"+m.optBoolean("related")+m.optString("art");
+        return mode;
+    }
+    private void refresh(){grounds[ground].invalidate();sheets[sheet].invalidate();dialog.invalidate();}
+    private void swapGround(JSONObject next,String look,int ms){
+        Ground old=grounds[ground],fresh=grounds[1-ground];
+        // The full-screen dissolve is the first effect to go. Text and poster still move.
+        if(Motion.level()>0)ms=0;
+        boolean solid=opaque(next),wasSolid=old.shown!=null&&opaque(old.shown);
+        float from=fresh.moving||fresh.shown!=null?fresh.getAlpha():0;
+        old.animate().cancel();fresh.animate().cancel();
+        ground=1-ground;
+        fresh.shown=next;fresh.look=look;fresh.picture="";
+        fresh.invalidate();
+        if(ms<=0||old.shown==null){
+            fresh.still();old.drop();upper=ground;invalidate();
+            covered.accept(solid);
+            return;
+        }
+        covered.accept(false);
+        if(solid){
+            upper=ground;
+            fresh.setAlpha(Math.max(from,.12f));
+            fresh.setLayerType(LAYER_TYPE_HARDWARE,null);
+            fresh.go(1,0,0,ms,()->{fresh.still();old.drop();covered.accept(true);});
+        }else if(wasSolid){
+            upper=1-ground;
+            fresh.still();
+            old.setLayerType(LAYER_TYPE_HARDWARE,null);
+            old.go(0,0,0,ms,old::drop);
+        }else{
+            upper=ground;
+            fresh.setAlpha(from);
+            fresh.go(1,0,0,ms,fresh::still);
+            old.go(0,0,0,ms,old::drop);
+        }
+        invalidate();
+    }
+    private void swapSheet(JSONObject next,int kind,int ms){
+        Sheet old=sheets[sheet],fresh=sheets[1-sheet];
+        // Turning back picks the leaving page up where it is.
+        boolean back=fresh.moving&&fresh.shown!=null;
+        old.animate().cancel();fresh.animate().cancel();
+        sheet=1-sheet;
+        fresh.shown=next;
+        fresh.invalidate();
+        invalidate();
+        if(ms<=0||old.shown==null){fresh.still();old.drop();return;}
+        float unit=getWidth()/1280f,x=Transition.x(kind)*unit,y=Transition.y(kind)*unit;
+        if(!back){fresh.setAlpha(.3f);fresh.setTranslationX(x);fresh.setTranslationY(y);}
+        fresh.go(1,0,0,ms,fresh::still);
+        // The old text leaves faster. Two readable layers would only blur each other.
+        old.go(0,-x,-y,ms*3/5,old::drop);
+    }
+    /** Finishes every movement at once, for a pause or while measuring. */
+    void settle(){
+        for(Ground g:grounds)if(g==grounds[ground])g.still();else g.drop();
+        for(Sheet s:sheets)if(s==sheets[sheet])s.still();else s.drop();
+        if(closing!=null){dialog.animate().cancel();shade.animate().cancel();closing.run();}
+        else if(dialog.shown!=null){dialog.still();shade.animate().cancel();shade.setAlpha(1);}
+        overlay.animate().cancel();overlay.setAlpha(1);overlay.setTranslationX(0);overlay.setTranslationY(0);
+        if(model!=null)covered.accept(opaque(model));
+    }
+    private Runnable closing;
+    boolean dialogOpen(){return dialog.shown!=null&&closing==null;}
+    /** Null closes it. The page below stays bound, so focus is exactly where it was. */
+    void dialog(JSONObject next){
+        if(next==null){
+            if(dialog.shown==null||closing!=null)return;
+            int ms=Motion.start(Motion.DIALOG,android.os.SystemClock.uptimeMillis());
+            closing=()->{closing=null;dialog.drop();dialog.setVisibility(INVISIBLE);shade.setVisibility(INVISIBLE);};
+            if(ms==0){closing.run();return;}
+            shade.animate().alpha(0).setDuration(ms).start();
+            dialog.go(0,0,10*getWidth()/1280f,ms,()->{if(closing!=null)closing.run();});
+            return;
+        }
+        boolean entering=dialog.shown==null||closing!=null;
+        dialog.shown=next;
+        dialog.invalidate();
+        if(!entering)return;
+        boolean back=closing!=null;
+        closing=null;
+        dialog.animate().cancel();shade.animate().cancel();
+        dialog.setVisibility(VISIBLE);shade.setVisibility(VISIBLE);
+        int ms=Motion.start(Motion.DIALOG,android.os.SystemClock.uptimeMillis());
+        if(ms==0){dialog.still();shade.setAlpha(1);return;}
+        if(!back){dialog.setAlpha(.3f);dialog.setTranslationY(14*getWidth()/1280f);shade.setAlpha(.3f);}
+        shade.animate().alpha(1).setDuration(ms).start();
+        dialog.go(1,0,0,ms,dialog::still);
+    }
     private boolean destroyed,loadingSettings;
     void loadIcons(GridFocus focus){
         worker.execute(()->{
@@ -54,7 +226,7 @@ final class NativePage extends View {
             post(()->{
                 if(destroyed)return;
                 icons=controls;bar.sprite(navigation);focus.navigationIcons(navigation);
-                invalidate();
+                refresh();
             });
         });
     }
@@ -66,13 +238,19 @@ final class NativePage extends View {
             post(()->{
                 if(destroyed)return;
                 loadingSettings=false;settingsIcons=sheet;
-                if(model!=null&&model.optBoolean("grid"))invalidate();
+                if(model!=null&&model.optBoolean("grid"))refresh();
             });
         });
     }
     NativePage(Context context,DetailLayer art){
         super(context);
         this.art=art;
+        setChildrenDrawingOrderEnabled(true);
+        for(Ground g:grounds)addView(g);
+        for(Sheet s:sheets)addView(s);
+        shade=new View(context);
+        shade.setBackgroundColor(0x9e02040b);
+        shade.setVisibility(INVISIBLE);dialog.setVisibility(INVISIBLE);
         overlay=new View(context){
             @Override protected void onDraw(Canvas canvas){
                 if(model==null)return;
@@ -89,7 +267,10 @@ final class NativePage extends View {
     }
     private Bitmap asset(String file){
         try(InputStream in=getContext().getAssets().open(file)){
-            Bitmap b=BitmapFactory.decodeStream(in);
+            BitmapFactory.Options o=new BitmapFactory.Options();
+            // Drawn, never edited. One GPU copy is enough.
+            if(android.os.Build.VERSION.SDK_INT>=26)o.inPreferredConfig=Bitmap.Config.HARDWARE;
+            Bitmap b=BitmapFactory.decodeStream(in,null,o);
             if(b!=null)b.prepareToDraw();
             return b;
         }catch(Exception|OutOfMemoryError unavailable){return null;}
@@ -99,14 +280,14 @@ final class NativePage extends View {
         skyIndex=i;
         worker.execute(()->{
             Bitmap bitmap=asset(SKIES[i]);
-            post(()->{if(i==skyIndex){sky=bitmap;invalidate();}});
+            post(()->{if(i==skyIndex){sky=bitmap;grounds[ground].invalidate();}});
         });
     }
     void trim(){
         java.util.Arrays.fill(layouts,null);
         java.util.Arrays.fill(layoutText,null);
         rims.clear();buddy=null;
-        if(!active||!model.optBoolean("apps")){skyIndex=-1;sky=null;}
+        if(!active||!sky(model)){skyIndex=-1;sky=null;}
     }
     void destroy(){destroyed=true;skyIndex=-1;worker.shutdownNow();}
     private final float[] actionEdges=new float[6],tabEdges=new float[TAB_WIDTHS.length];
@@ -129,7 +310,21 @@ final class NativePage extends View {
         if(!active||model.optBoolean("apps")||model.optBoolean("related"))return;
         slide=url;
         refreshImage();
-        invalidate();
+    }
+    /** A decoded picture has arrived. It dissolves over whatever stood in for it. */
+    void pictureReady(){
+        if(model==null||!"details".equals(model.optString("mode")))return;
+        Ground front=grounds[ground];
+        if(front.shown==null||front.picture.equals(pictureName()))return;
+        // During the page change the new picture simply joins the running fade.
+        if(front.moving||!active){front.invalidate();return;}
+        String look=front.look;
+        swapGround(model,look,Motion.start(Motion.SCENE,android.os.SystemClock.uptimeMillis()));
+    }
+    private String pictureName(){
+        boolean related=model.optBoolean("related");
+        if(art.extra(extra,!related&&!slide.isEmpty())!=null)return "x"+extra;
+        return art.current(model.optString("art"))!=null?"a"+model.optString("art"):"";
     }
     private void auxiliary(String url){
         if(url.equals(extra))return;
@@ -142,28 +337,19 @@ final class NativePage extends View {
         else if(!slide.isEmpty())auxiliary(slide);
         else auxiliary(url.isEmpty()||model.optBoolean("failed")?model.optString("poster"):"");
     }
-    void display(JSONObject next,boolean high){
+    void display(JSONObject next,boolean high,int kind){
         String mode=next.optString("mode");
         boolean entering=model==null||!model.optString("mode").equals(mode);
+        dialog(next.has("sheet")?next:null);
         if(!entering&&mode.equals("apps")&&next.optBoolean("nav")==model.optBoolean("nav")&&
             next.optString("time").equals(model.optString("time"))&&next.optString("date").equals(model.optString("date"))&&
             next.optInt("scene")==model.optInt("scene")&&next.optString("empty").equals(model.optString("empty"))&&
-            next.optBoolean("stars")==model.optBoolean("stars")&&contrast==high)return;
+            next.optBoolean("stars")==model.optBoolean("stars")&&contrast==high&&kind==Transition.NONE)return;
         if(!entering&&mode.equals("shelf")&&next.optInt("tab")!=6&&next.optInt("tab")==model.optInt("tab")&&
-           next.optBoolean("active")==model.optBoolean("active")&&next.optString("empty").equals(model.optString("empty"))&&contrast==high)return;
+           next.optBoolean("active")==model.optBoolean("active")&&next.optString("empty").equals(model.optString("empty"))&&contrast==high&&kind==Transition.NONE)return;
         if(entering||!next.optString("art").equals(model.optString("art")))slide="";
         if(!next.has("url")){matrix=null;pairing="";}
-        if(entering||mode.equals("details")&&(!next.optBoolean("stars")||next.optBoolean("related"))){
-            animate().cancel();
-            setScaleX(1);setScaleY(1);
-            if(entering&&mode.equals("details")&&next.optBoolean("stars")&&!next.optBoolean("related")){
-                // Only animate the detail surface. Grid and cursor retain exact coordinates.
-                setScaleX(1.012f);setScaleY(1.012f);
-                animate().scaleX(1).scaleY(1).setDuration(125).start();
-            }
-        }
         if(entering&&mode.equals("saver"))orbitStart=android.os.SystemClock.uptimeMillis();
-        firstFrame|=entering;
         model=next;
         contrast=high;
         active=true;
@@ -175,32 +361,52 @@ final class NativePage extends View {
         if(dynamic)keyFocus(model.optInt("ky"),model.optInt("kx"));
         if(mode.equals("details"))refreshImage();else auxiliary("");
         setVisibility(VISIBLE);
-        invalidate();
-    }
-    @Override protected void onDraw(Canvas canvas){
-        if(model==null)return;
-        String mode=model.optString("mode");
-        if(firstFrame){
-            firstFrame=false;
-            NavigationMetrics.presented(mode);
+        int ms=kind==Transition.NONE?0:Motion.start(Motion.PAGE,android.os.SystemClock.uptimeMillis());
+        String look=look(next);
+        if(!look.equals(grounds[ground].look))swapGround(next,look,ms);
+        else grounds[ground].shown=next;
+        if(kind!=Transition.NONE||sheets[sheet].shown==null)swapSheet(next,kind,ms);
+        else{sheets[sheet].shown=next;sheets[sheet].invalidate();}
+        sheets[sheet].first|=entering;
+        if(dynamic&&kind!=Transition.NONE&&ms>0){
+            // The selected key is a separate layer and travels with its keyboard.
+            float unit=getWidth()/1280f;
+            overlay.animate().cancel();
+            overlay.setAlpha(.3f);
+            overlay.setTranslationY(Transition.y(kind)*unit);
+            overlay.animate().alpha(1).translationY(0).setDuration(ms).setInterpolator(Motion.OUT).start();
         }
-        c=canvas;
-        c.save();
-        c.scale(getWidth()/1280f,getHeight()/720f);
-        switch(mode){
+    }
+    private void ground(){
+        String mode=model.optString("mode");
+        if(sky(model)){
+            skyBackground();
+            c.drawColor(model.has("keys")?0x70050914:mode.equals("saver")?0x55050915:mode.equals("panel")?0x79040a14:0);
+        }else if(mode.equals("home")){
+            c.save();c.clipRect(0,0,1280,487);
+            gradient(homeSide);
+            gradient(homeBottom);
+            c.restore();
+        }else if(mode.equals("details")){
+            c.drawColor(0xff0b0c11);
+            background(model.optBoolean("related"));
+        }else{
+            gradient(shelfSide);
+            gradient(shelfBottom);
+        }
+    }
+    private void content(){
+        switch(model.optString("mode")){
             case "home":home();break;
             case "search":if(model.has("keys"))keyboard();else shelf(true);break;
             case "shelf":shelf(false);break;
             case "apps":apps();break;
-            case "saver":skyBackground();c.drawColor(0x55050915);break;
+            case "saver":break;
             case "details":
-                c.drawColor(0xff0b0c11);
                 if(model.optBoolean("related"))related();else details();
                 break;
             default:panel();
         }
-        c.restore();
-        c=null;
     }
     private void fill(int color){p.setColor(color);p.setStyle(Paint.Style.FILL);}
     private final Shader homeSide=fade(295,0,1010,0,0xff101117,0xc111141c,0x40161924,0x00262e3e);
@@ -307,7 +513,7 @@ final class NativePage extends View {
     }
     private void skyBackground(){
         fill(WHITE);
-        if(sky!=null)c.drawBitmap(sky,null,screen,p);
+        if(sky!=null)c.drawBitmap(sky,null,screen,p);else c.drawColor(0xff0a1426);
         String theme=model.optString("light");
         int veil="night".equals(theme)?0x68020921:"dawn".equals(theme)?0x3b3153aa:"dusk".equals(theme)?0x46103864:0x2112698d;
         Shader tint=veils.get(veil);
@@ -328,7 +534,7 @@ final class NativePage extends View {
         }
     }
     private void apps(){
-        skyBackground();header();
+        header();
         font(111,LIGHT,WHITE);p.setLetterSpacing(-.056f);
         c.drawText(model.optString("time"),65,224,p);
         font(24,Typeface.DEFAULT,0xffe3f0ff);line(model.optString("date"),70,260,850);
@@ -337,10 +543,6 @@ final class NativePage extends View {
         line(model.optString("empty"),70,400,1100);
     }
     private void home(){
-        c.save();c.clipRect(0,0,1280,487);
-        gradient(homeSide);
-        gradient(homeBottom);
-        c.restore();
         header();
         JSONObject first=model.optJSONObject("item");
         if(first==null){
@@ -387,8 +589,6 @@ final class NativePage extends View {
         font(27,Typeface.DEFAULT_BOLD,WHITE);line("Entdecken",70,456,600);
     }
     private void shelf(boolean search){
-        gradient(shelfSide);
-        gradient(shelfBottom);
         if(search){
             JSONArray meta=model.optJSONArray("meta");
             if(meta!=null){
@@ -439,7 +639,6 @@ final class NativePage extends View {
         fill(WHITE);line(help,640-w/2,679,w+3);
     }
     private void keyboard(){
-        skyBackground();c.drawColor(0x70050914);
         String query=model.optString("query");
         float top=query.isEmpty()?273:113;
         glass(225,top-77,830,65,33,false);
@@ -503,7 +702,6 @@ final class NativePage extends View {
     private String pairing="";
     private boolean[][] matrix;
     private void panel(){
-        skyBackground();c.drawColor(0x79040a14);
         JSONArray rows=model.optJSONArray("rows");
         int selected=model.optInt("selected");
         String title=model.optString("heading");
@@ -530,6 +728,7 @@ final class NativePage extends View {
         }
         boolean small=model.optBoolean("quick");
         float w=small?550:598,x=small?(1280-w)/2:1280-MARGIN-w;
+        if(small){fill(0xd8101626);c.drawRoundRect(x,35,x+w,684,38,38,p);}
         glass(x,35,w,649,38,false);
         font(32,Typeface.DEFAULT_BOLD,WHITE);
         if(p.measureText(title)>w-68){
@@ -576,6 +775,10 @@ final class NativePage extends View {
             b=art.current(model.optString("art"));
             if(b==null&&art.failed(model.optString("art")))auxiliary(model.optString("poster"));
         }
+        grounds[ground].picture=pictureName();
+        if(b==null)b=scene.apply(model.optString("art"));
+        // The travelling poster already shows it on the title page.
+        if(b!=null&&!related&&b.getHeight()>b.getWidth())b=null;
         if(b!=null){
             float w=related?806:1152,h=related?435:720;
             float scale=Math.max(w/b.getWidth(),h/b.getHeight());
@@ -598,7 +801,6 @@ final class NativePage extends View {
         }
     }
     private void details(){
-        background(false);
         int row=model.optInt("y"),index=model.optInt("x");
         glass(70,40,53,47,24,row==0);
         icon("back",97,63,23,row==0);
@@ -675,10 +877,8 @@ final class NativePage extends View {
         font(20,MEDIUM,0xffe4e6ed);
         line("Ähnliche Titel",70,684,200);
         icon("down",70+p.measureText("Ähnliche Titel")+17,684,22,false);
-        if(model.has("sheet"))sheet(index);
     }
     private void sheet(int index){
-        c.drawColor(0x70030614);
         String text=model.optString("copy");
         font(ROW_FONT,Typeface.DEFAULT,WHITE);
         StaticLayout copy=wrap(text,630,1000,1.26f);
@@ -713,7 +913,6 @@ final class NativePage extends View {
         }
     }
     private void related(){
-        background(true);
         icon("up",81,52,22,false);
         font(20,MEDIUM,WHITE);
         line("Ähnlich wie „"+model.optString("title")+"“",101,52,1080);

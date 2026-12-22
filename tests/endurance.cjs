@@ -102,7 +102,7 @@ function run(device,scenario,rounds,simulate){
    }
    if(i%5===0){
     check()
-    shell('am start -W -a android.settings.SETTINGS')
+    shell('am start -W -a android.settings.DEVICE_INFO_SETTINGS')
     assert.ok(!active(),'System settings did not open')
     start(true)
     check()

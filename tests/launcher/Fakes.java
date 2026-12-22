@@ -6,6 +6,10 @@ import static de.schleimos.tv.GridNavigation.*;
 
 // Only the platform and view edges are simulated. The actual Launcher owns all transitions.
 class Home {
+    boolean homeRequested(){return false;}
+    boolean lowMemory(){return false;}
+    int merges;
+    void playMerge(){merges++;}
     final Queue<Runnable> jobs=new ArrayDeque<>();
     void rank(Runnable job){jobs.add(job);}
     boolean isDestroyed(){return false;}
@@ -38,6 +42,8 @@ class Home {
 }
 class NativePage {
     void orbit(boolean foreground,boolean motion){}
+    int settled,kind;
+    void settle(){settled++;}
     JSONObject model;
     String description;
     int renders;
@@ -58,7 +64,7 @@ class NativePage {
         Runnable task=scheduled.entrySet().stream().filter(e->e.getValue()==ms).findFirst().orElseThrow().getKey();
         scheduled.remove(task);task.run();
     }
-    void display(JSONObject m,boolean contrast){model=m;renders++;}
+    void display(JSONObject m,boolean contrast,int kind){model=m;renders++;this.kind=kind;}
     void setContentDescription(String s){description=s;}
     void sky(int i){}
     void keyFocus(int row,int column){model.put("ky",row).put("kx",column);}
@@ -94,7 +100,17 @@ class PosterRow {
     JSONArray[] previous=new JSONArray[0];
     void pressure(boolean value,boolean localRow){}
     void highlight(boolean value){}
-    void setTranslationY(float y){}
+    final Prefetch plan=new Prefetch();
+    float offset;
+    int left,entered,finished;
+    void offset(float y){offset=y;}
+    void leave(float x,float y,float alpha,int ms){left++;}
+    void enter(float x,float y,float alpha,int ms){entered++;}
+    void finish(){finished++;}
+    boolean ready(){return ready;}
+    boolean firstRow(){return true;}
+    android.graphics.Bitmap selected(android.graphics.RectF out){return null;}
+    void hideSelected(boolean hide){}
     int warmed;
     void warm(JSONArray[] data){warmed=data.length;}
     void warmApps(JSONArray[] data){}
@@ -116,12 +132,31 @@ class PosterRow {
 class ArtworkLayer {
     void home(int id,JSONArray items){}
     void backdrop(int id,String url,boolean motion){}
-    void hero(boolean active){}
+    void hero(boolean active,boolean animate,boolean seam){}
+    android.graphics.Bitmap cover(int slot,String url,android.graphics.RectF out){return null;}
 }
-class DetailLayer {void show(int id,String url){}}
+class DetailLayer {
+    void show(int id,String url){}
+    void poster(String url,java.util.function.Consumer<android.graphics.Bitmap> ready){}
+}
+class SharedPoster {
+    boolean open;
+    String url;
+    boolean open(){return open;}
+    boolean shows(String address){return open&&address.equals(url);}
+    void open(String address,android.graphics.RectF from,android.graphics.Bitmap card,boolean square){open=true;url=address;}
+    void picture(String address,android.graphics.Bitmap clean){}
+    void close(android.graphics.RectF to,android.graphics.Bitmap card,Runnable done){open=false;if(done!=null)done.run();}
+    void finish(){}
+}
 class Panels {
     Panels(Launcher owner){}
     boolean active(){return false;}
+    boolean polling(){return false;}
+    boolean overlay(){return false;}
+    String place(){return "";}
+    int depth(){return 0;}
+    void render(int kind){throw new AssertionError();}
     boolean localOnly(){return false;}
     void close(){}
     void pause(){}

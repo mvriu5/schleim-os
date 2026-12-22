@@ -47,6 +47,11 @@ final class Panels {
         stack.clear();cursors.clear();filter=digits=mode="";polling=cursorOnly=false;
     }
     void tick(){if(polling&&active())render();}
+    boolean polling(){return polling&&active();}
+    /** The quick menu floats above the page it belongs to. */
+    boolean overlay(){return mode.equals("quick");}
+    String place(){return mode;}
+    int depth(){return stack.size();}
     void settings(){
         if(schema==null)try(Scanner scanner=new Scanner(ui.host.getAssets().open("settings.json"),"UTF-8")){
             schema=parse(scanner.useDelimiter("\\A").next());
@@ -74,7 +79,7 @@ final class Panels {
         String[] options={seen?"Gesehen-Markierung entfernen":"Als gesehen markieren",saved?"Von der Merkliste entfernen":"Auf die Merkliste","Direkt öffnen","Details","Trailer","Schließen"};
         for(String name:options)row(name,"","");
     }
-    private boolean enabled(String key){return ui.cfg.optBoolean(key,Arrays.asList("sound","motion","clicks","boot","mascot").contains(key));}
+    private boolean enabled(String key){return ui.cfg.optBoolean(key,Arrays.asList("sound","clicks","boot","mascot").contains(key));}
     private String value(String action){
         switch(action){
             case "profiles":
@@ -82,12 +87,21 @@ final class Panels {
                 return profile.isEmpty()?"Balanced":Character.toUpperCase(profile.charAt(0))+profile.substring(1);
             case "sound":return enabled("clicks")?"An":"Aus";
             case "startupSound":return enabled("sound")?"An":"Aus";
-            case "motion":case "lite":case "contrast":case "boot":case "mascot":return enabled(action)?"An":"Aus";
+            case "motion":return named(ui.motionStyle(),Motion.STYLES,"Adaptiv","Flüssig","Schnell","Aus");
+            case "preload":return named(ui.cfg.optString("preload","auto"),Prefetch.MODES,"Automatisch","Sparsam","Erweitert");
+            case "lite":case "contrast":case "boot":case "mascot":return enabled(action)?"An":"Aus";
             case "ambient":int delay=ui.cfg.optInt("delay",2);return delay==0?"Aus":delay+" Min.";
             case "cinema":return "off".equals(ui.cfg.optString("cinema"))?"Aus":"still".equals(ui.cfg.optString("cinema"))?"Standbild":"Szenen";
             case "returnHome":return info.optString("returnHome").equals("on")?"An":"Aus";
             default:return action.startsWith("profile:")?(action.substring(8).equals(ui.cfg.optString("profile","balanced"))?"Aktiv":""):"›";
         }
+    }
+    private static String named(String value,String[] ids,String... names){
+        return names[Math.max(0,Arrays.asList(ids).indexOf(value))];
+    }
+    private static String turn(String value,String[] ids,int key){
+        int at=Math.max(0,Arrays.asList(ids).indexOf(value));
+        return ids[Math.floorMod(at+(key==21?-1:1),ids.length)];
     }
     private void add(String label,String id){row(label,id,value(id));}
     private void list(){
@@ -115,7 +129,7 @@ final class Panels {
                 heading="SchleimOS";
                 row("Meine Dienste","services",ui.services.length()==0?"Alle":""+ui.services.length());
                 add("Handy verbinden","remote");add("Bildschirmschoner","ambient");add("Schoner starten","idle");
-                add("Klicktöne","sound");add("Startklang","startupSound");add("Animationen","motion");
+                add("Klicktöne","sound");add("Startklang","startupSound");add("Animationsstil","motion");add("Vorladen","preload");
                 add("Cinematic Preview","cinema");add("Schleim-Maskottchen","mascot");add("Datensparmodus","lite");
                 add("Bei Stick-Neustart öffnen","boot");add("Amazon-Startseite","amazon");add("Leistungsprofil","profiles");
                 break;
@@ -196,15 +210,17 @@ final class Panels {
                 }
         }
     }
-    void render(){
+    void render(){render(Transition.NONE);}
+    void render(int kind){
         // A D-pad move changes only the cursor. Keep polling dynamic dialogs.
         if(!cursorOnly||polling)list();
         cursorOnly=false;
         if(pos>=rows.length())pos=limit(pos,rows.length());
         JSONObject row=rows.optJSONObject(pos);
         String copy=row!=null&&description.isEmpty()?row.optString("description"):description;
-        ui.page.display(obj("mode","panel","scene",ui.cfg.optInt("scene"),"heading",heading,"rows",rows,"hint",hint,
-            "description",copy,"url",pairUrl,"selected",pos,"grid",mode.equals("grid"),"quick",mode.equals("quick")),ui.cfg.optBoolean("contrast"));
+        JSONObject m=obj("mode","panel","scene",ui.cfg.optInt("scene"),"heading",heading,"rows",rows,"hint",hint,
+            "description",copy,"url",pairUrl,"selected",pos,"grid",mode.equals("grid"),"quick",overlay());
+        if(overlay())ui.page.dialog(m);else ui.page.display(m,ui.cfg.optBoolean("contrast"),kind);
         ui.page.setContentDescription(heading+" "+(row==null?"":row.optString("label")+" "+row.optString("value")));
     }
     void tap(float x,float y){
@@ -252,7 +268,7 @@ final class Panels {
         if(mode.equals("quick")){if(k==23){int id=pos;close();ui.quickAction(id);}return;}
         JSONObject row=rows.optJSONObject(pos);
         String action=row.optString("action");
-        if(k!=23&&!Arrays.asList("ambient","cinema","toggleApp").contains(action))return;
+        if(k!=23&&!Arrays.asList("ambient","cinema","toggleApp","motion","preload").contains(action))return;
         if(row.has("page")){enter(row.optString("page"));return;}
         if(row.has("leaf")){bridge.openSetting(row.optString("leaf"));return;}
         switch(action){
@@ -290,7 +306,9 @@ final class Panels {
                 put(ui.cfg,"delay",delays.get((delays.indexOf(ui.cfg.optInt("delay",2))+(k==21?4:1))%5));break;
             case "cinema":List<String> styles=Arrays.asList("scenes","still","off");
                 put(ui.cfg,"cinema",styles.get((styles.indexOf(ui.cfg.optString("cinema","scenes"))+(k==21?2:1))%3));break;
-            case "sound":case "startupSound":case "motion":case "lite":case "contrast":case "boot":case "mascot":
+            case "motion":ui.motionStyle(turn(ui.motionStyle(),Motion.STYLES,k));break;
+            case "preload":put(ui.cfg,"preload",turn(ui.cfg.optString("preload","auto"),Prefetch.MODES,k));break;
+            case "sound":case "startupSound":case "lite":case "contrast":case "boot":case "mascot":
                 String field=action.equals("sound")?"clicks":action.equals("startupSound")?"sound":action;
                 put(ui.cfg,field,!enabled(field));break;
             default:if(action.startsWith("profile:"))put(ui.cfg,"profile",action.substring(8));else return;

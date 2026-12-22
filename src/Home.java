@@ -32,6 +32,10 @@ public class Home extends Activity {
     private PosterRow posters;
     private ArtworkLayer artwork;
     private Launcher ui;
+    private SharedPoster shared;
+    private long lowUntil=-1;
+    boolean lowMemory(){return android.os.SystemClock.uptimeMillis()<lowUntil;}
+    boolean homeRequested(){return getIntent().hasCategory(Intent.CATEGORY_HOME);}
     private SlimeMerge game;
     private android.widget.FrameLayout surface;
     private android.widget.FrameLayout launcherViews;
@@ -134,7 +138,11 @@ public class Home extends Activity {
 
     @Override public void onCreate(Bundle state) {
         startedAt=android.os.SystemClock.elapsedRealtime();
+        Pixels.warm();
         super.onCreate(state);
+        // The artwork layer paints every pixel itself. The window colour only covers the start.
+        getWindow().setFormat(PixelFormat.OPAQUE);
+        systemMotion();
         prefs=getPreferences(0);
         java.io.File cache=getCacheDir();
         media=new MediaCache(cache);
@@ -142,10 +150,15 @@ public class Home extends Activity {
         artwork=new ArtworkLayer(this,media);
         detailLayer=new DetailLayer(media);
         page=new NativePage(this,detailLayer);
-        detailLayer.attach(page);
+        detailLayer.attach(page,page::pictureReady);
+        page.scene=artwork::scene;
+        // An opaque page hides everything below. Drawing it twice only costs fill rate.
+        page.covered=hidden->artwork.setVisibility(hidden?View.INVISIBLE:View.VISIBLE);
         posters=new PosterRow(this,media,artwork,bridge::artwork,id->focus.invalidate());
         posters.mode("view");
         focus=new GridFocus(this,posters);
+        posters.follower=focus::follow;
+        shared=new SharedPoster(this);
         focus.clear();
         focus.measure=getIntent().getBooleanExtra("measureFocus",false);
         NavigationMetrics.start(getWindow(),focus.measure,startedAt);
@@ -158,6 +171,9 @@ public class Home extends Activity {
         page.loadIcons(focus);
         launcherViews.addView(posters);
         launcherViews.addView(focus);
+        launcherViews.addView(shared);
+        launcherViews.addView(page.shade);
+        launcherViews.addView(page.dialog);
         setContentView(surface);
         controls=new Controls(focus::active,this::input);
         backups=new BackupManager(prefs,()->runOnUiThread(()->{
@@ -165,19 +181,30 @@ public class Home extends Activity {
             if(remote!=null)remote.control("stop");
             recreate();
         }));
+        ui=new Launcher(this,bridge,page,artwork,detailLayer,posters,focus,shared);
+        ready=true;
+        ui.start(state);
+        // Not needed for the first picture or the first key.
+        page.post(()->{if(!isDestroyed()){observe();bridge.scheduleScan();}});
+        page.postDelayed(()->{if(!isDestroyed()){getWindow().setBackgroundDrawable(null);prepareSounds();startFrames();}},450);
+        page.postDelayed(()->{if(!isDestroyed())media.warmImages();},2500);
+        android.util.Log.i("SchleimStart","native input "+(android.os.SystemClock.elapsedRealtime()-startedAt)+" ms");
+    }
+    private boolean observing;
+    private void observe(){
+        if(observing)return;
+        observing=true;
         IntentFilter filter=new IntentFilter(Intent.ACTION_PACKAGE_ADDED);
         filter.addAction(Intent.ACTION_PACKAGE_REMOVED);
         filter.addAction(Intent.ACTION_PACKAGE_CHANGED);
         filter.addDataScheme("package");
         registerReceiver(changes,filter);
         getSystemService(AudioManager.class).registerAudioDeviceCallback(display,null);
-        ui=new Launcher(this,bridge,page,artwork,detailLayer,posters,focus);
-        ready=true;
-        ui.start(state);
-        bridge.scheduleScan();
-        page.postDelayed(()->{if(!isDestroyed()){prepareSounds();startFrames();}},450);
-        page.postDelayed(()->{if(!isDestroyed())media.warmImages();},2500);
-        android.util.Log.i("SchleimStart","native input "+(android.os.SystemClock.elapsedRealtime()-startedAt)+" ms");
+    }
+    // Android's developer or accessibility option "animations off".
+    private void systemMotion(){
+        Motion.system(android.provider.Settings.Global.getFloat(getContentResolver(),
+            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,1)!=0);
     }
     private void input(int code,String text){
         if(!ready||!resumed||hdmiLost||isDestroyed())return;
@@ -586,6 +613,7 @@ public class Home extends Activity {
     @Override protected void onResume(){
         super.onResume();
         resumed=true;
+        systemMotion();
         artwork.pause(false);
         if(!hdmiLost)resumeLauncher();
         refreshPackages.run();
@@ -604,6 +632,8 @@ public class Home extends Activity {
             game=null;
             launcherViews.setVisibility(View.VISIBLE);
         }
+        // Everything that was on screen is still bound. Only the clock and new apps can differ.
+        if(focus.hasCards())posters.returned();
         ui.resume(returning,rotate);
     }
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
@@ -631,15 +661,27 @@ public class Home extends Activity {
         paused=android.os.SystemClock.elapsedRealtime(); resumed=false; trailerRequest++;
         if(frames!=null)frames.stop();
         artwork.pause(true);
-        if(!focus.hasCards())posters.reset();
-        focus.clear();
         controls.pause();
         if(remote!=null)remote.pause();
         super.onPause();
     }
     @Override public void onTrimMemory(int level){
         super.onTrimMemory(level);
-        if(frames!=null&&(level==TRIM_MEMORY_RUNNING_LOW||level==TRIM_MEMORY_RUNNING_CRITICAL))frames.memory();
+        if(focus!=null&&focus.measure)android.util.Log.i("SchleimLoad","trim="+level);
+        if(level==TRIM_MEMORY_UI_HIDDEN){
+            // Normal when another app opens. Keep what the way back shows first.
+            if(posters!=null)posters.background(!focus.hasCards());
+            if(artwork!=null)artwork.trim();
+            if(detailLayer!=null)detailLayer.trim();
+            if(shared!=null)shared.trim();
+            if(media!=null)media.trimMemory(level);
+            return;
+        }
+        if(level==TRIM_MEMORY_RUNNING_LOW||level==TRIM_MEMORY_RUNNING_CRITICAL){
+            lowUntil=android.os.SystemClock.uptimeMillis()+8000;
+            if(frames!=null)frames.memory();
+        }
+        if(shared!=null&&level>=TRIM_MEMORY_RUNNING_LOW)shared.trim();
         if(posters!=null&&level>=TRIM_MEMORY_RUNNING_LOW)posters.trim(level!=TRIM_MEMORY_RUNNING_LOW);
         if(artwork!=null&&level>=TRIM_MEMORY_RUNNING_LOW)artwork.trim();
         if(detailLayer!=null&&level>=TRIM_MEMORY_RUNNING_LOW)detailLayer.trim();
@@ -647,6 +689,7 @@ public class Home extends Activity {
         if(media!=null)media.trimMemory(level);
         if(ready&&level>=TRIM_MEMORY_RUNNING_LOW)ui.trim(level<TRIM_MEMORY_UI_HIDDEN);
     }
+    @Override public void onLowMemory(){super.onLowMemory();onTrimMemory(TRIM_MEMORY_COMPLETE);}
     @Override protected void onDestroy() {
         NavigationMetrics.stop(getWindow());
         if(page!=null)page.destroy();
@@ -654,7 +697,7 @@ public class Home extends Activity {
         if(frames!=null)frames.destroy();
         artwork.destroy();
         posters.destroy();
-        getSystemService(AudioManager.class).unregisterAudioDeviceCallback(display);
+        if(observing)getSystemService(AudioManager.class).unregisterAudioDeviceCallback(display);
         if(remote!=null)remote.control("stop");
         page.removeCallbacks(refreshPackages);
         ui.pause();
@@ -664,7 +707,7 @@ public class Home extends Activity {
         indexPool.execute(index::close);
         indexPool.shutdown();rankingPool.shutdownNow();
         browsePool.shutdownNow();searchPool.shutdownNow();trailerPool.shutdownNow();
-        unregisterReceiver(changes);
+        if(observing)unregisterReceiver(changes);
         ready=false;
         if(sounds!=null)sounds.release();
         super.onDestroy();

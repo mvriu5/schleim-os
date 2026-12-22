@@ -59,6 +59,7 @@ final class Launcher {
     final DetailLayer detail;
     final PosterRow posters;
     final GridFocus focus;
+    final SharedPoster shared;
     final JSONObject cfg,library,scores;
     final JSONArray services,seen,watch;
     final List<JSONObject> all=new ArrayList<>();
@@ -91,8 +92,8 @@ final class Launcher {
         String sheet="",copy="";
         Title(JSONObject item){this.item=item;}
     }
-    Launcher(Home host,Home.Bridge bridge,NativePage page,ArtworkLayer art,DetailLayer detail,PosterRow posters,GridFocus focus){
-        this.host=host;this.bridge=bridge;this.page=page;this.art=art;this.detail=detail;this.posters=posters;this.focus=focus;
+    Launcher(Home host,Home.Bridge bridge,NativePage page,ArtworkLayer art,DetailLayer detail,PosterRow posters,GridFocus focus,SharedPoster shared){
+        this.host=host;this.shared=shared;this.bridge=bridge;this.page=page;this.art=art;this.detail=detail;this.posters=posters;this.focus=focus;
         cfg=parse(bridge.read());library=parse(bridge.readLibrary());
         scores=library.optJSONObject("scores")==null?obj():library.optJSONObject("scores");
         put(library,"scores",scores);
@@ -105,57 +106,152 @@ final class Launcher {
     }
     void start(Bundle state){
         rotate();
-        if(state!=null){
-            screen=state.getString("screen","home");tab=limit(state.getInt("tab"),TABS.length);if(tab==7)tab=0;
-            index=positions[tab]=state.getInt("index");
-            restoreApp=state.getString("app","");
+        if(state!=null)resumeSession(parse(state.getString("session","{}")),state.getString("query",""));
+        else if(!host.homeRequested()){
+            // After process loss without a saved activity. Only a recent visit of this boot counts.
+            JSONObject last=parse(host.getPreferences(0).getString("session","{}"));
+            long age=android.os.SystemClock.elapsedRealtime()-last.optLong("up");
+            long drift=System.currentTimeMillis()-last.optLong("at")-age;
+            if(age>=0&&age<SESSION_MS&&Math.abs(drift)<120000)resumeSession(last,"");
         }
         load();
+        if(!wantedQuery.isEmpty()){
+            boolean keys=keyboard;
+            String back=returnTo;
+            search(wantedQuery);
+            returnTo=back;wantedGrid=!keys;
+        }
+    }
+    static final int SESSION=1;
+    private static final long SESSION_MS=1800000;
+    // Set until the first key: late catalogue data may still move the cursor to the saved title.
+    private boolean restoring,wantedGrid;
+    private String wantedQuery="";
+    private final String[] wantedIds=new String[TABS.length];
+    /** Compact and versioned. The typed search term is left out and only kept by Android itself. */
+    JSONObject session(){
+        JSONObject s=obj("v",SESSION,"at",System.currentTimeMillis(),"up",android.os.SystemClock.elapsedRealtime(),
+            "screen",screen.equals("saver")?beforeSaver:screen,"tab",tab,"browsing",browsing,"searchTab",searchTab,
+            "nav",nav,"hero",hero,"keyboard",keyboard,"prior",prior,"returnTo",returnTo);
+        put(s,"positions",new JSONArray(positions.length>0?box(positions):new ArrayList<>()));
+        JSONObject film=screen.equals("search")||title!=null&&prior.equals("search")?results.optJSONObject(index):list.optJSONObject(positions[tab]);
+        if(film!=null)put(s,"film",key(film));
+        if(apps.length()>0)put(s,"app",apps.optJSONObject(appIndex).optString("id"));
+        else if(!restoreApp.isEmpty())put(s,"app",restoreApp);
+        if(title!=null)put(s,"title",obj("item",title.item,"y",Math.min(2,title.y),"x",title.x,"provider",title.provider));
+        return s;
+    }
+    private static List<Integer> box(int[] values){
+        List<Integer> out=new ArrayList<>();
+        for(int v:values)out.add(v);
+        return out;
+    }
+    private void resumeSession(JSONObject s,String term){
+        if(s.optInt("v")!=SESSION)return;
+        String saved=s.optString("screen","home");
+        tab=limit(s.optInt("tab"),TABS.length);if(tab==7)tab=0;
+        JSONArray at=s.optJSONArray("positions");
+        if(at!=null)for(int i=0;i<Math.min(at.length(),positions.length);i++)positions[i]=Math.max(0,at.optInt(i));
+        index=positions[tab];
+        restoreApp=s.optString("app");
+        browsing=s.optBoolean("browsing");searchTab=s.optBoolean("searchTab")&&!browsing;
+        hero=limit(s.optInt("hero"),2);
+        prior=place(s.optString("prior"),term);returnTo=place(s.optString("returnTo"),"");
+        nav=Math.max(-1,Math.min(s.optInt("nav",-1),saved.equals("apps")?APP.length-1:HOME.length-1));
+        restoring=true;
+        wantedIds[tab]=s.optString("film");
+        JSONObject open=s.optJSONObject("title"),item=open==null?null:open.optJSONObject("item");
+        if(saved.equals("details")&&item!=null){
+            title=new Title(item);title.offers=offers(item);
+            title.y=limit(open.optInt("y",1),title.offers.length()>0?3:2);title.x=Math.max(0,open.optInt("x"));
+            title.provider=limit(open.optInt("provider"),title.offers.length());
+            screen="details";
+        }else screen=place(saved,term);
+        if(!term.isEmpty()&&(screen.equals("search")||prior.equals("search")&&screen.equals("details"))){
+            keyboard=s.optBoolean("keyboard",true);
+            if(screen.equals("search"))wantedQuery=term;else prior="shelf";
+        }
+        // The picture size follows the page, which has no width yet.
+        if(screen.equals("details"))page.post(()->{if(title!=null&&screen.equals("details"))showTitle();});
+    }
+    // Pages that need data which was not kept fall back to the nearest one above them.
+    private static String place(String name,String term){
+        if(name.equals("apps")||name.equals("shelf"))return name;
+        return name.equals("search")&&!term.isEmpty()?name:"home";
+    }
+    // Follow the saved title by its id. A changed catalogue keeps the nearest position.
+    private int restored(int at,JSONArray items){
+        String id=wantedIds[at];
+        if(restoring&&id!=null&&!id.isEmpty()){
+            int found=index(items,id);
+            if(found>=0){positions[at]=found;return found;}
+        }
+        return limit(positions[at],items.length());
+    }
+    // A short preview would show the wrong row for a moment when a deeper one is wanted.
+    private boolean tooShort(JSONArray items,boolean interim){
+        return restoring&&interim&&browsing&&positions[tab]>=items.length();
     }
     private void rotate(){
         scene=(cfg.optInt("scene",0)+1+new Random().nextInt(4))%5;
         put(cfg,"scene",scene);saveConfig();
     }
     void save(Bundle state){
-        state.putString("screen",screen.equals("apps")||screen.equals("shelf")?screen:"home");
-        state.putInt("tab",tab);state.putInt("index",index);
-        if(apps.length()>0)state.putString("app",apps.optJSONObject(appIndex).optString("id"));
+        state.putString("session",session().toString());
+        state.putString("query",screen.equals("search")||screen.equals("details")&&prior.equals("search")?query:"");
     }
     void pause(){
         page.removeCallbacks(rowBackdrop);
         similarTicket++;running=false;page.orbit(false,false);
         page.removeCallbacks(persistRecent);writeRecent();
         lastImage="";page.removeCallbacks(idle);page.removeCallbacks(tick);page.removeCallbacks(cycle);
+        page.settle();shared.finish();Motion.stop();
+        host.getPreferences(0).edit().putString("session",session().toString()).apply();
         page.removeCallbacks(loadSearch);page.removeCallbacks(preload);
         panels.pause();bridge.cancelTrailer();
     }
     void resume(boolean returning,boolean rotate){
-        running=true;page.orbit(true,motion&&!lite&&pressure==0&&heat==0);
+        running=true;page.orbit(true,orbiting());
         if(rotate)rotate();
         if(returning)home();
-        else {bound=null;render();}
+        else render();
         activity();
-        page.removeCallbacks(tick);page.postDelayed(tick,1000);
     }
-    void home(){
+    void home(){goHome();render();}
+    private void goHome(){
         if(title!=null)detail.show(0,"");
+        restoring=false;
         panels.close();history.clear();title=null;nav=-1;hero=0;
-        bridge.cancelSearch();screen="home";render();
+        bridge.cancelSearch();screen="home";
     }
     void saveConfig(){
         bridge.save(cfg.toString());quality(pressure,heat);
     }
     void quality(int load,int thermal){
         String mode=cfg.optString("profile","balanced");
+        if(focus.measure&&(pressure!=load||heat!=thermal))
+            android.util.Log.i("SchleimLoad","level="+load+" thermal="+thermal+" low="+host.lowMemory());
         pressure=load;heat=thermal;
-        int n=Math.max(thermal,"balanced".equals(mode)?load:"ultra".equals(mode)?0:"eco".equals(mode)?3:2);
-        motion=cfg.optBoolean("motion",true)&&n<2;
+        int n=Math.max(thermal,"balanced".equals(mode)?load:"ultra".equals(mode)?0:3);
+        // One scale for everything that moves: 0 full, 1 optimized, 2 short, 3 immediate.
+        Motion.level(Motion.quality(cfg.optString("motionStyle","adaptive"),cfg.optBoolean("motion",true),n,thermal));
+        motion=Motion.on();
         lite=cfg.optBoolean("lite")||mode.equals("eco");
+        // Saving data also means loading less in advance.
+        posters.plan.configure(lite?"saver":cfg.optString("preload","auto"),n,host.lowMemory());
         focus.motion(motion);
-        page.orbit(running,motion&&!lite&&pressure==0&&heat==0);
+        page.orbit(running,orbiting());
         posters.pressure(lite||n>=2||mode.equals("performance"),!lite&&mode.equals("balanced")&&thermal==0);
+        schedule();
     }
     boolean motion=true,lite;
+    private boolean calm(){return Motion.level()==0&&!lite&&pressure==0&&heat==0;}
+    private boolean orbiting(){return motion&&!lite&&pressure==0&&heat==0;}
+    String motionStyle(){return cfg.optBoolean("motion",true)?cfg.optString("motionStyle","adaptive"):"off";}
+    void motionStyle(String style){
+        // "motion" stays in step for older backups and the web reference.
+        put(cfg,"motionStyle",style);put(cfg,"motion",!style.equals("off"));
+    }
     void trim(){trim(false);}
     void trim(boolean foreground){
         // PosterRow already trims its tiles. Dropping this alias while the
@@ -172,6 +268,7 @@ final class Launcher {
         if(!running)return;
         if((screen.equals("saver")||screen.equals("apps"))&&System.currentTimeMillis()/60000!=minute)render();
         panels.tick();
+        boolean due=requests.isEmpty();
         if(!lite&&pressure==0&&heat==0&&screen.equals("home")&&!panels.active()&&
            requests.isEmpty()&&android.os.SystemClock.elapsedRealtime()>=refreshAt){
             String name=CATEGORIES[refreshIndex];
@@ -180,8 +277,22 @@ final class Launcher {
             refreshIndex=(refreshIndex+1)%4;
             refreshAt=android.os.SystemClock.elapsedRealtime()+(refreshIndex==0?1800000:12000);
         }
-        page.postDelayed(this,1000);
+        schedule(!due);
     }};
+    /** One wake-up for the next thing that is really due. A quiet page needs none. */
+    private void schedule(){schedule(false);}
+    private void schedule(boolean waiting){
+        page.removeCallbacks(tick);
+        if(!running)return;
+        long wait=Long.MAX_VALUE;
+        if(panels.polling())wait=1000;
+        else if(!panels.active()){
+            if(screen.equals("saver")||screen.equals("apps"))wait=60050-System.currentTimeMillis()%60000;
+            else if(screen.equals("home")&&!lite&&pressure==0&&heat==0)
+                wait=Math.max(waiting?5000:1000,refreshAt-android.os.SystemClock.elapsedRealtime());
+        }
+        if(wait!=Long.MAX_VALUE)page.postDelayed(tick,wait);
+    }
     private long minute=-1;
     private String clockText,calendarText,daylight;
     private void activity(){
@@ -224,6 +335,7 @@ final class Launcher {
                 }
                 results=merged;
             }
+            if(wantedGrid&&restoring){keyboard=false;wantedGrid=false;index=restored(tab,results);}
             index=limit(index,results.length());render();
             return;
         }
@@ -231,9 +343,10 @@ final class Launcher {
         if(name==null)return;
         if(!interim)requests.remove(id);
         if(items.length()==0&&catalog.containsKey(name))return;
+        if(name.equals("popular")&&screen.equals("shelf")&&tab==0&&tooShort(items,interim))return;
         if(!source.equals("snapshot")||!catalog.containsKey(name))catalog.put(name,items);
         if(name.equals("popular"))refreshPopular(!interim);
-        if(screen.equals("shelf")&&(tab==5||tab!=0&&CATEGORIES[tab].equals(name))&&(!browsing||list.length()==0)){
+        if(screen.equals("shelf")&&(tab==5||tab!=0&&CATEGORIES[tab].equals(name))&&(!browsing||list.length()==0||restoring)){
             category();render();
         }
     }
@@ -256,8 +369,8 @@ final class Launcher {
         }
         art.home(++serial,urls);
         if(persist&&!failed)bridge.storeHome(services.toString(),first.toString());
-        if(onShelf(0)&&(!browsing||list.length()==0)){
-            list=titles;index=limit(positions[0],list.length());render();
+        if(onShelf(0)&&(!browsing||list.length()==0||restoring)){
+            list=titles;index=restored(0,list);render();
         }else if(screen.equals("home"))render();
     }
     private int order(JSONObject app){
@@ -339,7 +452,7 @@ final class Launcher {
     }
     private boolean contrast(){return cfg.optBoolean("contrast");}
     private void release(){
-        focus.clear();posters.setTranslationY(0);bound=null;gridKind=0;top=-1;windowStart=windowEnd=0;
+        focus.clear();posters.offset(0);bound=null;gridKind=0;top=-1;windowStart=windowEnd=0;
     }
     private void grid(int kind,JSONArray a,int selected){
         if(a.length()==0){release();return;}
@@ -355,7 +468,7 @@ final class Launcher {
             focus.bind(kind,selected,a.length(),motion,contrast(),x-w*(scale-1)/2,y-h*(scale-1)/2-(isApp?0:.001f),
                 w*scale,h*scale,isApp?.1806f:related?.181f:.18f,isApp?.1074f:0,(isApp?.0154f:.0132f)*scale);
         }else focus.select(selected);
-        posters.setTranslationY(search&&keyboard?page.getWidth()*.17f:0);
+        posters.offset(search&&keyboard?page.getWidth()*.17f:0);
         int next=GridNavigation.first(kind,selected,a.length());
         if(top!=next){
             boolean reverse=next<top;top=next;
@@ -393,6 +506,7 @@ final class Launcher {
     }
     void clearRecent(){
         recent=new JSONArray();recentDirty=true;page.removeCallbacks(persistRecent);writeRecent();
+        host.getPreferences(0).edit().putString("session","{}").apply();
         if(tab==8){positions[8]=0;if(screen.equals("shelf"))category();}
     }
     private void remember(JSONObject item){
@@ -439,15 +553,15 @@ final class Launcher {
             rank(null,true,()->ticket==personalTicket,items->{
                 rankingPersonal=false;personalList=items;
                 if(!onShelf(5))return;
-                if(browsing&&list.length()>0)return;
-                list=items;index=limit(positions[5],list.length());render();
+                if(browsing&&list.length()>0&&!restoring)return;
+                list=items;index=restored(5,list);render();
             });
         }else if(tab==6)list=new JSONArray();
         else{
             String name=CATEGORIES[tab];fetch(name);
             list=tab==0?titles:catalog.getOrDefault(name,new JSONArray());
         }
-        index=limit(positions[tab],tab==6?CODES.length:list.length());
+        index=tab==6?limit(positions[6],CODES.length):restored(tab,list);
     }
     private volatile int popularTicket,personalTicket,similarTicket;
     private JSONArray personalList;
@@ -518,13 +632,44 @@ final class Launcher {
             prior=screen;
             if(screen.equals("shelf")&&tab!=6)positions[tab]=index;
         }
+        // Pick the poster up where it is, before the grid lets go of it.
+        travel=null;
+        if(motion&&!item.optString("poster").isEmpty()){
+            boolean home=screen.equals("home");
+            travel=home?hero==0||nav<0?art.cover(0,item.optString("poster"),travelFrom):null:
+                screen.equals("shelf")&&tab==6||screen.equals("search")&&keyboard?null:posters.selected(travelFrom);
+            travelSquare=home;
+        }
         remember(item);
         title=new Title(item);title.offers=offers(item);
         screen="details";showTitle();
     }
     private String prior="home";
+    private android.graphics.Bitmap travel;
+    private boolean travelSquare;
+    private final android.graphics.RectF travelFrom=new android.graphics.RectF(),travelTo=new android.graphics.RectF();
     private void showTitle(){
+        String poster=title.item.optString("poster");
         detail.show(++serial,title.item.optString("backdrop"));
+        shared.open(poster,travel==null?null:travelFrom,travel,travelSquare);
+        travel=null;
+        detail.poster(poster,clean->shared.picture(poster,clean));
+    }
+    // The same poster flies back to its card, if that card is on screen. Otherwise it fades.
+    private void land(){
+        if(!shared.open())return;
+        if(screen.equals("home")){
+            JSONObject first=titles.optJSONObject(0);
+            boolean same=first!=null&&shared.shows(first.optString("poster"));
+            shared.close(same&&art.cover(0,first.optString("poster"),travelTo)!=null?travelTo:null,null,null);
+            return;
+        }
+        JSONObject item=current();
+        boolean grid=item!=null&&shared.shows(item.optString("poster"));
+        android.graphics.Bitmap card=grid?posters.selected(travelTo):null;
+        if(card==null){shared.close(null,null,null);return;}
+        posters.hideSelected(true);
+        shared.close(travelTo,card,()->posters.hideSelected(false));
     }
     private int rating(){
         JSONObject score=scores.optJSONObject(key(title.item));return score==null?0:score.optInt("value");
@@ -615,7 +760,7 @@ final class Launcher {
             return;
         }
         if(t.y==3){
-            if(k==4||k==19)t.y=t.offers.length()>0?2:1;
+            if(k==4||k==19){t.y=t.offers.length()>0?2:1;showPoster();}
             else if(k==23)open(t.similar.optJSONObject(t.related));
             else t.related=limit(t.related+dx,t.similar.length());
             return;
@@ -630,7 +775,7 @@ final class Launcher {
                     if(!running||title!=t||!screen.equals("details")||panels.active())return;
                     t.similar=items;
                     if(items.length()>0){
-                        t.y=3;t.related=limit(t.related,items.length());render();
+                        t.y=3;t.related=limit(t.related,items.length());shared.close(null,null,null);render();
                     }else toast("Gerade keine ähnlichen Titel gefunden.");
                 });
             }
@@ -656,6 +801,11 @@ final class Launcher {
                 default:toggle(o,t.x==actions.length()-1);
             }
         }
+    }
+    private void showPoster(){
+        String poster=title.item.optString("poster");
+        shared.open(poster,null,null,false);
+        detail.poster(poster,clean->shared.picture(poster,clean));
     }
     private JSONObject current(){
         switch(screen){
@@ -715,7 +865,7 @@ final class Launcher {
         else{index=next;if(!search)positions[tab]=index;}
     }
     private void shelfKey(int k){
-        if(k==4){home();return;}
+        if(k==4){goHome();return;}
         if(!browsing){
             if(k==21||k==22){
                 int n=GridNavigation.next(NAV,searchTab?7:tab,TABS.length,k);
@@ -748,7 +898,7 @@ final class Launcher {
             case "Cast":cast();break;
             case "Slime Merge":host.playMerge();break;
             case "Einstellungen":panels.settings();break;
-            case "Startseite":home();break;
+            case "Startseite":goHome();break;
             case "Browser":bridge.shortcut("browser");break;
             case "Appstore":bridge.shortcut("store");break;
         }
@@ -784,6 +934,7 @@ final class Launcher {
         int old=app?appIndex:index;
         int next=GridNavigation.next(old,items.length(),k);
         if(next<0)return false;
+        posters.finish();
         if(next==old)return true;
         JSONObject item=items.optJSONObject(next);
         if(app)appIndex=next;
@@ -791,10 +942,11 @@ final class Launcher {
             index=positions[tab]=next;
             anticipated=next+(next-old);
             page.removeCallbacks(rowBackdrop);
-            if(k==19||k==20){
-                // During key repeats, only decode the background we settle on.
-                page.postDelayed(rowBackdrop,60);
-            }else background(item.optString("backdrop"));
+            // During key repeats, only decode the background we settle on.
+            long now=android.os.SystemClock.uptimeMillis();
+            long wait=posters.plan.backdropDelay(k,now);
+            if(wait>0)page.postDelayed(rowBackdrop,wait);
+            else background(item.optString("backdrop"));
             page.removeCallbacks(preload);
             if(!lite)page.postDelayed(preload,180);
         }
@@ -805,7 +957,13 @@ final class Launcher {
     void input(int k,String text){
         if(!running)return;
         similarTicket++;
+        restoring=false;
         activity();
+        if(text==null&&k>=19&&k<=22){
+            // Arrows act on the final layout. Back and OK redirect a running flight instead.
+            posters.plan.move(k,android.os.SystemClock.uptimeMillis());
+            shared.finish();
+        }
         if(screen.equals("saver")){screen=beforeSaver;activity();render();return;}
         if(panels.active()){panels.input(k,text);render();return;}
         if(text==null&&k>=19&&k<=22){
@@ -818,13 +976,13 @@ final class Launcher {
         }
         JSONObject o=current();
         if(text!=null){
-            if(!screen.equals("search")){home();query="";}
+            if(!screen.equals("search")){goHome();query="";}
             search(k==100?text:query+text);
         }
         else if(k==104&&o!=null)panels.quick(o.optString("title"),seen(o),saved(o));
         else if(k==82)panels.settings();
         else if(k>=100&&k<=103){
-            home();if(k==100)search("");else if(k==103)saver();else shelf(k==101?0:4,false);
+            goHome();if(k==100)search("");else if(k==103)saver();else shelf(k==101?0:4,false);
         }else if((k==85||k==126)&&o!=null)quick(o);
         else if(screen.equals("details"))detailKey(k);
         else if(screen.equals("shelf"))shelfKey(k);
@@ -861,11 +1019,11 @@ final class Launcher {
         if(url.equals(lastImage)&&!url.isEmpty())return;
         lastImage=url;sceneIndex=0;
         page.removeCallbacks(cycle);
-        art.backdrop(++serial,url,motion);
-        if(motion&&!lite&&!"off".equals(cfg.optString("cinema"))&&!"still".equals(cfg.optString("cinema")))page.postDelayed(cycle,4500);
+        art.backdrop(++serial,url,motion&&Motion.level()<2);
+        if(calm()&&!"off".equals(cfg.optString("cinema"))&&!"still".equals(cfg.optString("cinema")))page.postDelayed(cycle,4500);
     }
     private final Runnable cycle=new Runnable(){public void run(){
-        if(!running||!motion||lite||panels.active())return;
+        if(!running||!calm()||panels.active())return;
         JSONObject o=current();
         if(o==null||screen.equals("details")&&(!title.sheet.isEmpty()||title.y==3))return;
         JSONArray other=o.optJSONArray("backdrops");if(other==null||other.length()==0)return;
@@ -875,7 +1033,8 @@ final class Launcher {
         page.postDelayed(this,8000);
     }};
     private final Runnable preload=new Runnable(){public void run(){
-        if(!running||panels.active()||lite||pressure>=2||heat>=2||"performance".equals(cfg.optString("profile")))return;
+        posters.plan.rest();
+        if(!running||panels.active()||lite||!posters.plan.speculate()||pressure>=2||heat>=2||"performance".equals(cfg.optString("profile")))return;
         if(screen.equals("home")){
             page.sky(scene);
             int film=GridNavigation.first(POSTERS,limit(positions[0],titles.length()),titles.length());
@@ -910,12 +1069,37 @@ final class Launcher {
     void render(){
         if(!running)return;
         page.removeCallbacks(rowBackdrop);
+        if(panels.overlay()){
+            // The page below stays bound and merely dims. Closing needs no reload.
+            page.removeCallbacks(preload);page.removeCallbacks(cycle);lastImage="";
+            panels.render();schedule();return;
+        }
+        String place=panels.active()?"panel:"+panels.place():screen.equals("shelf")?"shelf:"+tab:
+            screen.equals("search")?keyboard?"search:keys":"search:grid":
+            screen.equals("details")?"details:"+key(title.item)+(title.y==3?":related":""):screen;
+        int level=panels.active()?panels.depth():history.size();
+        int kind=Transition.between(scope,place,scopeLevel,level,scopeTab,tab,TABS.length);
+        boolean within=kind!=Transition.NONE&&scope.startsWith("search:")&&place.startsWith("search:");
+        boolean firstTab=place.equals("shelf:0"),entry="home".equals(scope)&&firstTab,
+            exit="shelf:0".equals(scope)&&place.equals("home");
+        scope=place;scopeLevel=level;scopeTab=tab;
+        int glide=kind==Transition.NONE?0:Motion.ms(Motion.PAGE);
+        boolean seam=exit&&glide>0&&posters.ready()&&posters.firstRow()&&bound==list&&list==titles;
+        if(kind!=Transition.NONE&&!within){
+            float unit=page.getWidth()/1280f;
+            // Home and the library share their first row. It travels instead of fading twice.
+            if(seam)posters.leave(0,SEAM*page.getWidth(),1,glide);
+            else posters.leave(-Transition.x(kind)*unit,-Transition.y(kind)*unit,0,glide*3/5);
+            release();
+        }
+        boolean cards=!focus.hasCards();
         if(panels.active()){
             page.removeCallbacks(preload);page.removeCallbacks(cycle);lastImage="";
-            release();panels.render();return;
+            shared.close(null,null,null);
+            release();panels.render(kind);schedule();return;
         }
         page.removeCallbacks(preload);anticipated=-1;
-        art.hero(screen.equals("home"));
+        if(!entry)art.hero(screen.equals("home"),glide>0,seam);
         JSONObject m=obj("mode",screen,"scene",scene,"stars",motion,"mascot",cfg.optBoolean("mascot",true));
         JSONObject selected=current();
         if(screen.equals("apps")||screen.equals("saver")){
@@ -979,14 +1163,30 @@ final class Launcher {
                 }
             }
         }else release();
-        page.display(m,contrast());
+        if(!screen.equals("details"))land();
+        else if(title.y!=3&&!shared.open()&&page.getWidth()>0)showPoster();
+        if(focus.hasCards()&&cards&&glide>0&&!within){
+            float unit=page.getWidth()/1280f;
+            if(entry&&posters.ready()&&posters.firstRow()){
+                seam=true;
+                posters.enter(0,SEAM*page.getWidth(),1,glide);
+            }else if(kind==Transition.CLOSE)posters.enter(0,0,.4f,glide);
+            else posters.enter(Transition.x(kind)*unit,Transition.y(kind)*unit,.4f,glide);
+        }
+        if(entry)art.hero(false,glide>0,seam);
+        page.display(m,contrast(),kind);
+        schedule();
         if(selected!=null)page.setContentDescription(selected.optString("title"));
         else if(screen.equals("apps")&&nav<0&&apps.length()>0)page.setContentDescription(apps.optJSONObject(appIndex).optString("name"));
         else page.setContentDescription(nav>=0&&nav<(screen.equals("apps")?APP:HOME).length?(screen.equals("apps")?APP:HOME)[nav]:screen);
         if(!lite&&!screen.equals("details")&&!screen.equals("apps")&&!screen.equals("saver"))page.postDelayed(preload,350);
     }
+    // Distance between the poster row on the home page and in the library, in screen widths.
+    private static final float SEAM=.2153f;
+    private String scope;
+    private int scopeLevel,scopeTab;
     void tap(float x,float y){
-        similarTicket++;
+        similarTicket++;restoring=false;
         if(panels.active()){panels.tap(x,y);render();return;}
         if(screen.equals("home")||screen.equals("apps")){
             boolean app=screen.equals("apps");

@@ -1,5 +1,40 @@
 # SchleimOS auf dem Fire TV Stick der 3. Generation
 
+## Vergleich 6.1.0 und 6.2.0
+
+Gemessen mit `tests/measure.cjs` auf demselben Entwicklungsstick. Die Stichproben sind klein. TV-Ausgabe und Funkübertragung sind nicht enthalten.
+
+| Messung | 6.1.0 | 6.2.0 |
+|---|---:|---:|
+| Kaltstart, Median (n=4) | 806 ms | 586 ms |
+| Warmstart, Median (n=5) | 188 ms | 180 ms |
+| Rückkehr aus anderer App, Median (n=6) | 77,5 ms | 76,5 ms |
+| Fokus Median / p95 / p99 | 20,3 / 38,2 / 47,6 ms | 14,6 / 23,4 / 33,5 ms |
+| Verspätete Frames beim Blättern | 37,2 % | 0 % |
+| Unvollständige Raster beim Blättern | 3 von 38 | 0 von 33 |
+| CPU beim Blättern | 27,1 % | 22 % |
+| PSS nach dem Blättern | 163.540 KiB | 116.854 KiB |
+
+Beim Kaltstart lief der Prozess durch die Bedienungshilfe für die Home-Taste jeweils schon. 6.2.0 bereitet dort Grafik und Schrift vor. Ohne diesen Dienst ist der Start nicht gemessen.
+
+Ansichtswechsel bis zum ersten Bild, Median im bereits benutzten Prozess. 6.2.0 mit zwei Läufen zu je drei Wechseln, bei der Rückkehr je sechs:
+
+| Wechsel | 6.1.0 | 6.2.0 |
+|---|---:|---:|
+| Apps | 42 ms | 28,4 / 19,6 ms |
+| Startseite | 12 ms | 19,8 / 16,6 ms |
+| Mediathek | 15,2 ms | 23,8 / 25,3 ms |
+| Filmdetails | 26,1 ms | 22,5 / 41,5 ms |
+| Details erneut | 16,4 ms | 22 / 20 ms |
+| Zurück zur Mediathek | 12,2 ms | 22,1 / 17,6 ms |
+| Einstellungen | 22,2 ms | 28,2 / 30 ms |
+
+Die Übergänge machen mehrere Wechsel langsamer, und einzelne Übergangsframes dauern über 33 ms. Der erste Aufruf nach dem Prozessstart brauchte bei Apps 181 ms und bei Filmdetails 84 ms. Die Ziele von 50 und 40 ms sind dafür nicht erreicht, ebenso wenig der Start unter 500 ms.
+
+Im Leerlauf lag die CPU auf der Startseite bei 0 %, in Apps bei 0,1 % und in der Mediathek bei 2 % mit 17 Frames in 12 Sekunden. 6.1.0 zeichnete dort nichts. Die Ursache ist offen.
+
+Für 6.2.0 stehen der Dauertest mit 1.000 Eingaben und Prüfungen bei langsamem oder fehlendem Internet, gehaltenen Tasten und langem Leerlauf noch aus.
+
 ## Durchgängig native TV-Oberfläche mit 6.0.0
 
 Messung auf dem Entwicklungsstick mit geladenem Katalog. Ab 6.0.0 erfasst der Launcher den Beginn der ersten Android-Zeichnung einer Ansicht und ordnet ihr den FrameCompleted-Zeitstempel zu. Die WebView-Zeichenfreigabe entfällt. Die Werte umfassen weder Fernbedienungsübertragung noch Fernsehausgabe. Ein Hintergrundbild kann später eintreffen.

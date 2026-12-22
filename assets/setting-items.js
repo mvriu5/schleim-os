@@ -15,7 +15,8 @@
   const apps=()=>local('Apps anordnen','apps','Blende Apps ein oder aus und ändere ihre Reihenfolge.','menu')
   const privacy=()=>local('Datenverbrauch','privacy','Sieh dir Bilddaten und Cache-Treffer von SchleimOS an.','shield')
   const lite=()=>toggle('Datensparmodus','lite','Lädt kleinere Bilder und stoppt automatische Trailer.','shield')
-  const motion=()=>toggle('Animationen','motion','Bewegt Hintergründe und Übergänge in SchleimOS.','play')
+  const motion=()=>toggle('Animationsstil','motion','Adaptiv passt sich der Leistung an. Flüssig zeigt alle Übergänge, Schnell kürzt sie, Aus wechselt direkt.','play')
+  const preload=()=>local('Vorladen','preload','Automatisch folgt Richtung und Tempo. Sparsam lädt weniger im Voraus, Erweitert mehr Reihen.','quick')
   const contrast=()=>toggle('Stärkerer Kontrast','contrast','Hebt Texte und Bedienelemente in SchleimOS hervor.','eye')
   const clicks=()=>toggle('Klicktöne','sound','Gibt beim Navigieren in SchleimOS einen kurzen Ton aus.','quick','clicks')
   const startup=()=>toggle('Startklang','startupSound','Spielt beim Öffnen von SchleimOS den Startklang.','play','sound')
@@ -64,7 +65,7 @@
     system('Amazon-Konto und Profile','account','Verwalte deine Anmeldung und die Profile auf dem Fire TV.'))
    case 4:return page('Töne und Bildschirm',
     link('Bildschirm','display','Auflösung, Kontrast und Bildschirmschoner.','eye',info.display),
-    audio(),mirror(),motion(),contrast(),
+    audio(),mirror(),motion(),preload(),contrast(),
     link('Leistungsprofil','profiles','Wähle, wie SchleimOS die Grafik an die Leistung des Sticks anpasst.','quick',Quality.names[Quality.profile()]))
    case 'profiles':{
     const descriptions={
@@ -79,7 +80,7 @@
    case 'display':return page('Bildschirm',
     detail('Aktuelle Ausgabe',info.display,'Auflösung und Bildwiederholrate der Anzeige.','eye'),
     local('Bildschirmschoner','ambient','Mit OK wechselst du die Wartezeit in SchleimOS.','moon',prefs.delay?prefs.delay+' Min.':'Aus'),
-    contrast(),motion(),
+    contrast(),motion(),preload(),
     system('Videoausgabe','display','Wähle in „Töne und Bildschirm“ die Anzeigeeinstellungen.','eye'))
    case 'audio':return page('Ton und Lautstärke',
     detail('Medienlautstärke',info.volume,'Der Pegel am Fernseher kann abweichen.'),

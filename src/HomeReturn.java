@@ -48,7 +48,11 @@ public final class HomeReturn extends AccessibilityService {
         return false;
     }
 
-    @Override protected void onServiceConnected() { connected=true; }
+    @Override protected void onServiceConnected() {
+        connected=true;
+        // This process shows the launcher next. A single short warm-up, no timer.
+        Pixels.warm();
+    }
     @Override public boolean onUnbind(Intent intent) {
         connected=false;
         return super.onUnbind(intent);

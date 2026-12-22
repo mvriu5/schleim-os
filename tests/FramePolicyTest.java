@@ -45,6 +45,18 @@ public class FramePolicyTest {
         window(p,2100,3,51,1);
         p.cpu(6000,5600);
         window(p,6000,3,51,1);
+        // A 40 ms frame is only pipeline depth, unless a refresh was skipped as well.
+        p=new FramePolicy();
+        window(p,100,16,40,0);
+        for(int i=0;i<16;i++)p.frame(40000000L,200,true);
+        check(p.level(),1);
+        for(int i=0;i<16;i++)p.frame(40000000L,1300,true);
+        check(p.level(),2);
+        for(int i=0;i<16;i++)p.frame(40000000L,2400,true);
+        check(p.level(),2);
+        for(int i=0;i<16;i++)p.frame(40000000L,4400,true);
+        check(p.level(),3);
+        p.quiet(30000);check(p.level(),2);
         System.out.println("FramePolicy OK");
     }
 }

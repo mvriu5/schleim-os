@@ -1,4 +1,4 @@
-# SchleimOS 4.0.1 für Fire OS 7
+# SchleimOS 6.2.0 für Fire OS 7
 
 SchleimOS ist eine eigene Oberfläche auf deinem Fire TV Stick. Zurück bleibt innerhalb von SchleimOS. Den tanzenden Schleim beim Start überspringst du mit einer Taste.
 
@@ -33,6 +33,12 @@ Alle 15 Kategorien öffnen zuerst SchleimOS. Für 12 davon gibt es zusammen 20 n
 - **Einstellungen → SchleimOS → Meine Dienste** – Deine Anbieter manuell mit OK auswählen. Ohne Auswahl zeigt der Katalog alle Dienste. SchleimOS prüft keine Abos.
 - **Einstellungen → SchleimOS → Cinematic Preview** – Mit ← → zwischen Szenen, Standbild und Aus wechseln. In der Detailansicht öffnet „Trailer“ den Trailer oder die Suche in einer externen App. Es startet kein Video automatisch.
 - **Einstellungen → SchleimOS → Bildschirmschoner** – Mit ← → Aus, 2, 5, 10 oder 15 Minuten wählen. „Schoner starten“ zeigt die Szene sofort. Eine Taste beendet sie. Der Schoner läuft nur in SchleimOS. Klicktöne, Startklang, Maskottchen und Animationen lassen sich getrennt schalten.
+- **Einstellungen → Töne und Bildschirm → Animationsstil** – **Adaptiv** (Standard) kürzt oder vereinfacht Übergänge, wenn der Stick ausgelastet ist. **Flüssig** behält alle Übergänge, **Schnell** kürzt sie, **Aus** wechselt direkt. Sind Animationen in Fire OS abgeschaltet, gilt das auch in SchleimOS.
+- **Einstellungen → Töne und Bildschirm → Vorladen** – **Automatisch** (Standard) bereitet Poster nach Richtung und Tempo vor. **Sparsam** hält weniger bereit, **Erweitert** mehr. Bei knappem Speicher und im Datensparmodus lädt SchleimOS unabhängig davon weniger voraus.
+
+## Weitermachen, wo du warst
+
+Kehrst du aus einer anderen App zurück, steht die letzte Ansicht mit Tab, Titel und Fokus wieder da. Beendet Fire OS die App im Hintergrund, stellt SchleimOS diesen Stand bis zu 30 Minuten lang wieder her, solange der Stick nicht neu gestartet wurde. Die Home-Taste führt weiterhin zur Startseite. PINs und Dialoge werden nicht gespeichert. Der Stand liegt nur auf dem Stick und ist nicht Teil einer Sicherung.
 
 ## Bluetooth und Eingabe
 
@@ -70,7 +76,7 @@ Beim Start lädt SchleimOS den deutschen Katalog von JustWatch. Die inoffizielle
 
 [Messungen am Fire TV und Einordnung der Hintergrunddienste](Messung.md) · [Platzhalter beim Wechsel](docs/Skeleton33.png) · [Vorschau der Handy-Fernbedienung](docs/Handy33.png)
 
-Die Mediathek holt bis zu 30 Titel pro Katalogabfrage. Auf der Startseite lädt sie die nächste Posterreihe nach einer kurzen Pause vor. In der Mediathek kommen die sichtbaren Poster zuerst, danach bis zu zwei Reihen in Scrollrichtung. Der Datensparmodus lässt diese zusätzlichen Anfragen aus. Auch bei einer langen Merkliste verwendet das Raster höchstens 30 Filmkarten gleichzeitig.
+Die Mediathek holt bis zu 30 Titel pro Katalogabfrage. Auf der Startseite lädt sie die nächste Posterreihe nach einer kurzen Pause vor. In der Mediathek kommen die sichtbaren Poster zuerst, danach je nach Einstellung „Vorladen“ mehrere Reihen, bevorzugt in Scrollrichtung. Der Datensparmodus lässt diese zusätzlichen Anfragen aus. Auch bei einer langen Merkliste verwendet das Raster höchstens 30 Filmkarten gleichzeitig.
 
 Die Auswahl reagiert direkt auf die Pfeiltasten. Beim Blättern in der Mediathek bleibt das letzte Vorschaubild bis zum nächsten verfügbaren Bild stehen. Bei aktivierten Animationen blendet Android das nächste Bild in 260 ms ein.
 

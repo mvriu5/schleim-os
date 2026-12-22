@@ -35,6 +35,14 @@ final class GridFocus extends View {
         invalidate();
     }
 
+    // While the cards slide in, the cursor belongs to them.
+    private float shiftX,shiftY,drawnX,drawnY;
+    private int glideMs;
+    void follow(float x,float y){
+        if(shiftX==x&&shiftY==y)return;
+        shiftX=x;shiftY=y;
+        if(hasCards())invalidate();
+    }
     private long received;
     boolean measure;
     private final NavStrip bar=new NavStrip();
@@ -90,7 +98,7 @@ final class GridFocus extends View {
     }
     private void reveal(){
         presented=true;
-        if(hasCards()||appBackdrop)posters.setVisibility(VISIBLE);
+        if(hasCards()||appBackdrop)posters.show(true);
         invalidate();
     }
     boolean hasCards(){return kind>0&&kind<=GridNavigation.RELATED&&
@@ -104,7 +112,8 @@ final class GridFocus extends View {
         if(hasCards()||appBackdrop)posters.reset();
         appBackdrop=false;
         posters.highlight(true);
-        posters.setVisibility(INVISIBLE);
+        posters.show(false);
+        shiftX=shiftY=drawnX=drawnY=0;
         if(kind!=0)invalidate();
         kind=0;
         received=0;
@@ -141,12 +150,19 @@ final class GridFocus extends View {
         glide=0;
         if(animate&&!tabs&&hasCards()&&posters.showing()){
             // Scroll is handled by the poster layer. Glide only across a shared viewport.
-            long now=SystemClock.uptimeMillis();
-            if(now-lastMove>=88&&GridNavigation.first(kind,index,count)==GridNavigation.first(kind,next,count)){
-                fromX=(slot(index)-slot(next))*dx;
-                fromY=rowOffset(index)-rowOffset(next);
-                if(Math.abs(slot(index)-slot(next))==1&&fromY==0||
-                    fromX==0&&fromY!=0&&Math.abs(index-next)==GridNavigation.COLUMNS)glide=now;
+            // A new key continues from the position on screen. Quick runs shorten the way
+            // so that the cursor has arrived before the next key.
+            long now=SystemClock.uptimeMillis(),interval=now-lastMove;
+            int longest=Motion.ms(Motion.FOCUS);
+            if(longest>0&&interval>=70&&drawnX+drawnY!=0&&
+               GridNavigation.first(kind,index,count)==GridNavigation.first(kind,next,count)){
+                fromX=drawnX-(left+slot(next)*dx);
+                fromY=drawnY-(top+rowOffset(next));
+                if(Math.abs(fromX)<1.6f*dx&&(fromY==0||Math.abs(fromY)<1.6f*dy)){
+                    glideMs=(int)Math.min(longest,Math.max(40,interval-16));
+                    glide=now;
+                    Motion.start(Motion.FOCUS,now);
+                }
             }
             lastMove=now;
         }
@@ -212,11 +228,13 @@ final class GridFocus extends View {
         float x=(left+slot(index)*dx)*unit;
         float y=(top+rowOffset(index))*unit;
         if(glide!=0){
-            float t=Math.max(0,1-(SystemClock.uptimeMillis()-glide+5)/80f);
-            float offset=t*t*t*unit;
-            x+=fromX*offset;y+=fromY*offset;
-            if(t>0)postInvalidateOnAnimation();else glide=0;
+            // The first frame already moves, so a press is visible at once.
+            float rest=1-Motion.ease(Motion.progress(SystemClock.uptimeMillis()+5,glide,glideMs));
+            x+=fromX*rest*unit;y+=fromY*rest*unit;
+            if(rest>0)postInvalidateOnAnimation();else glide=0;
         }
+        drawnX=x/unit;drawnY=y/unit;
+        x+=shiftX;y+=shiftY;
         bounds.set(x,y,x+width*unit,y+height*unit);
         if(hasCards()&&posters.gridEnabled()&&posters.expanding()){
             posters.ease(bounds);

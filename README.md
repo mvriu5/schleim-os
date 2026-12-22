@@ -28,6 +28,13 @@ Wähle unter **Einstellungen → SchleimOS → Meine Dienste** deine Anbieter. O
 
 [Handy als Fernbedienung](Anleitung.md#handy-als-fernbedienung) · [Bluetooth und Controller](Anleitung.md#bluetooth-und-eingabe) · [Bildschirm spiegeln](Anleitung.md#bildschirm-spiegeln) · [Weltraumszenen](Weltraum/Alle.mp4)
 
+## Testversion 6.2.0
+
+- Seitenwechsel folgen der Richtung und laufen beim Zurückgehen umgekehrt. Das Poster wandert in die Filmdetails.
+- **Animationsstil** und **Vorladen** stehen unter **Einstellungen → Töne und Bildschirm**.
+- Nach der Rückkehr aus einer anderen App oder einem Prozessende stellt SchleimOS Ansicht und Auswahl wieder her.
+- Fokus, Kaltstart und Speicherbedarf sind besser als in 6.1.0, einige Seitenwechsel langsamer. Die Werte und offenen Prüfungen stehen im [Messbericht](Messung.md).
+
 ## Testversion 6.1.0
 
 - Das App-Raster bleibt beim Wechsel in die obere Leiste erhalten. In der Mediathek lädt die nächste Reihe in Bewegungsrichtung zuerst. Der Fokus gleitet bei einzelnen Schritten und reagiert bei gedrückter Taste direkt.

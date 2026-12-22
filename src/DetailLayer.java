@@ -1,7 +1,6 @@
 package de.schleimos.tv;
 
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.view.View;
 import java.io.InputStream;
@@ -29,7 +28,24 @@ final class DetailLayer {
     private final Runnable expire=()->{if(detail.token<=0)detail.drop();};
     private final Slot extra=new Slot();
     private View page;
-    void attach(View view){page=view;}
+    private Runnable changed=()->{};
+    void attach(View view,Runnable pictureReady){page=view;changed=pictureReady;}
+    /** The plain poster, decoded beside the scene. The caller checks that it is still wanted. */
+    void poster(String url,java.util.function.Consumer<Bitmap> ready){
+        if(!url.startsWith("https://"))return;
+        int generation=detail.generation,width=Math.min(360,Math.max(240,Math.round(page.getWidth()*SharedPoster.W/1280)));
+        posterTask=()->{
+            Bitmap result=null;
+            try(InputStream input=media.image(Uri.parse(url),()->generation==detail.generation)){
+                Bitmap source=generation==detail.generation?Pixels.decode(input,1,332*498*4):null;
+                if(source!=null){result=Pixels.poster(source,width);Pixels.recycle(source);}
+            }catch(Exception|OutOfMemoryError unavailable){/* The title page works without it. */}
+            final Bitmap clean=result;
+            if(clean!=null)page.post(()->{if(generation==detail.generation)ready.accept(clean);});
+        };
+        workers.execute(posterTask);
+    }
+    private Runnable posterTask;
     Bitmap current(String url){return url.equals(detail.url)?detail.image:null;}
     Bitmap extra(String url){return extra(url,false);}
     Bitmap extra(String url,boolean slide){
@@ -53,7 +69,7 @@ final class DetailLayer {
         int width=page.getWidth();
         extra.task=()->{
             if(ticket!=extra.generation)return;
-            Bitmap image=read(url,width);
+            Bitmap image=read(url,width,()->ticket==extra.generation);
             if(ticket!=extra.generation)return;
             page.post(()->{
                 if(ticket!=extra.generation)return;
@@ -62,7 +78,7 @@ final class DetailLayer {
                 extra.token=owner;
                 extra.image=image;
                 extra.url=url;
-                page.invalidate();
+                changed.run();
             });
         };
         workers.execute(extra.task);
@@ -71,13 +87,13 @@ final class DetailLayer {
         this.media=media;
         workers.allowCoreThreadTimeOut(true);
     }
-    private Bitmap read(String url,int width){
-        try(InputStream input=media.image(Uri.parse(url))){
-            BitmapFactory.Options opts=new BitmapFactory.Options();
-            if(width<=720&&url.contains("/s1440/"))opts.inSampleSize=2;
-            Bitmap bitmap=BitmapFactory.decodeStream(input,null,opts);
-            if(bitmap!=null)bitmap.prepareToDraw();
-            return bitmap;
+    private Bitmap read(String url,int width,java.util.function.BooleanSupplier wanted){
+        try(InputStream input=media.image(Uri.parse(url),wanted)){
+            if(!wanted.getAsBoolean())return null;
+            boolean large=url.contains("/s1440/");
+            int sample=width<=720&&large?2:1;
+            int pixels=large?1440*810/(sample*sample):url.contains("/s640/")?640*360:332*498;
+            return Pixels.publish(Pixels.decode(input,sample,4*pixels));
         }catch(Exception|OutOfMemoryError unavailable){return null;}
     }
     // Negative detail tokens prepare just one decoded image, never changing the visible view.
@@ -100,7 +116,7 @@ final class DetailLayer {
         int width=page.getWidth();
         detail.task=()->{
             if(generation!=detail.generation)return;
-            Bitmap result=read(url,width);
+            Bitmap result=read(url,width,()->generation==detail.generation);
             if(generation!=detail.generation)return;
             page.post(()->{if(generation==detail.generation)complete(detail,result,url);});
         };
@@ -111,7 +127,7 @@ final class DetailLayer {
         slot.image=result;
         slot.url=url;
         if(slot.token<0){page.postDelayed(expire,12000);return;}
-        page.invalidate();
+        changed.run();
     }
     boolean failed(String url){return url.equals(detail.url)&&detail.image==null;}
     void trim(){if(detail.token<=0)detail.drop();}
